@@ -1,0 +1,713 @@
+mod export gif;
+
+class GifStream {
+    private int stState;
+    private int stNeed;
+    private int stCollectLen;
+    private int[] stFixed;
+    private int stSubKind;
+    private int stSubRemaining;
+    private int[] stColBuf;
+    private int stErrCode;
+    private string stErrText;
+    private bool stDoneFlag;
+    private int stImgW;
+    private int stImgH;
+    private string stVer;
+    private int stBgIndex;
+    private int stAspect;
+    private int stColorRes;
+    private byte[] stGlobalPal;
+    private int stGlobalPalSize;
+    private int stGctNeed;
+    private int stLctNeed;
+    private int stCurLeft;
+    private int stCurTop;
+    private int stCurW;
+    private int stCurH;
+    private bool stCurInterlace;
+    private byte[] stCurPal;
+    private int stCurPalSize;
+    private int stMinCode;
+    private int stPendDelay;
+    private int stPendDisposal;
+    private int stPendTrans;
+    private bool stPendUser;
+    private bool stHasPend;
+    private GifFrame[] stFrames;
+    private GifFrame[] stReady;
+    private int stReadyPos;
+    private int stLoopCount;
+    private bool stLoopSet;
+    private string[] stComments;
+    private string[] stAppIds;
+    private string[] stAppAuths;
+    private string[] stAppTexts;
+    private int[] stAppHdr;
+    private int[] stAppPay;
+    private int[] stAppOff;
+    private int[] stAppLen;
+    private string stCurAppId;
+    private string stCurAppAuth;
+    private int[] stCurAppHdr;
+    private bool stHasPlain;
+    private string stPlainText;
+    private int stPlainLeft;
+    private int stPlainTop;
+    private int stPlainWidth;
+    private int stPlainHeight;
+    private int stPlainCellW;
+    private int stPlainCellH;
+    private int stPlainFg;
+    private int stPlainBg;
+    private int stTmpPlainLeft;
+    private int stTmpPlainTop;
+    private int stTmpPlainWidth;
+    private int stTmpPlainHeight;
+    private int stTmpPlainCellW;
+    private int stTmpPlainCellH;
+    private int stTmpPlainFg;
+    private int stTmpPlainBg;
+    private int stLzwClear;
+    private int stLzwEoi;
+    private int stLzwWidth;
+    private int stLzwNext;
+    private int stLzwPrev;
+    private int stLzwBitBuf;
+    private int stLzwBitCnt;
+    private int stLzwOutPos;
+    private int stLzwExpected;
+    private bool stLzwDone;
+    private bool stLzwFailed;
+    private int[] stLzwPrefix;
+    private int[] stLzwSuffix;
+    private int[] stLzwStack;
+    private byte[] stLzwOut;
+
+    construct() {
+        this.stState = 0;
+        this.stNeed = 6;
+        this.stCollectLen = 0;
+        this.stFixed = new int[768];
+        this.stSubKind = 0;
+        this.stSubRemaining = 0;
+        this.stColBuf = [];
+        this.stErrCode = 0;
+        this.stErrText = "";
+        this.stDoneFlag = false;
+        this.stImgW = 0;
+        this.stImgH = 0;
+        this.stVer = "";
+        this.stBgIndex = 0;
+        this.stAspect = 0;
+        this.stColorRes = 0;
+        this.stGlobalPal = new byte[0];
+        this.stGlobalPalSize = 0;
+        this.stGctNeed = 0;
+        this.stLctNeed = 0;
+        this.stCurLeft = 0;
+        this.stCurTop = 0;
+        this.stCurW = 0;
+        this.stCurH = 0;
+        this.stCurInterlace = false;
+        this.stCurPal = new byte[0];
+        this.stCurPalSize = 0;
+        this.stMinCode = 2;
+        this.stPendDelay = 0;
+        this.stPendDisposal = 0;
+        this.stPendTrans = 0 - 1;
+        this.stPendUser = false;
+        this.stHasPend = false;
+        this.stFrames = [];
+        this.stReady = [];
+        this.stReadyPos = 0;
+        this.stLoopCount = 0 - 1;
+        this.stLoopSet = false;
+        this.stComments = [];
+        this.stAppIds = [];
+        this.stAppAuths = [];
+        this.stAppTexts = [];
+        this.stAppHdr = [];
+        this.stAppPay = [];
+        this.stAppOff = [];
+        this.stAppLen = [];
+        this.stCurAppId = "";
+        this.stCurAppAuth = "";
+        this.stCurAppHdr = new int[11];
+        this.stHasPlain = false;
+        this.stPlainText = "";
+        this.stPlainLeft = 0;
+        this.stPlainTop = 0;
+        this.stPlainWidth = 0;
+        this.stPlainHeight = 0;
+        this.stPlainCellW = 0;
+        this.stPlainCellH = 0;
+        this.stPlainFg = 0;
+        this.stPlainBg = 0;
+        this.stTmpPlainLeft = 0;
+        this.stTmpPlainTop = 0;
+        this.stTmpPlainWidth = 0;
+        this.stTmpPlainHeight = 0;
+        this.stTmpPlainCellW = 0;
+        this.stTmpPlainCellH = 0;
+        this.stTmpPlainFg = 0;
+        this.stTmpPlainBg = 0;
+        this.stLzwClear = 0;
+        this.stLzwEoi = 0;
+        this.stLzwWidth = 0;
+        this.stLzwNext = 0;
+        this.stLzwPrev = 0 - 1;
+        this.stLzwBitBuf = 0;
+        this.stLzwBitCnt = 0;
+        this.stLzwOutPos = 0;
+        this.stLzwExpected = 0;
+        this.stLzwDone = false;
+        this.stLzwFailed = false;
+        this.stLzwPrefix = new int[4096];
+        this.stLzwSuffix = new int[4096];
+        this.stLzwStack = new int[4096];
+        this.stLzwOut = new byte[0];
+    }
+
+    public int width() { return this.stImgW; }
+
+    public int height() { return this.stImgH; }
+
+    public bool done() { return this.stDoneFlag; }
+
+    public int error() { return this.stErrCode; }
+
+    public string errorMessage() { return this.stErrText; }
+
+    public GifFrame pollFrame() {
+        if (this.stReadyPos >= this.stReady.length) { return null; }
+        GifFrame frame = this.stReady[this.stReadyPos];
+        this.stReadyPos++;
+        return frame;
+    }
+
+    public void feed(byte[] chunk) {
+        if (this.stErrCode != 0) { return; }
+        if (this.stDoneFlag) { return; }
+        for (int i = 0; i < chunk.length; i++) {
+            if (this.stErrCode != 0) { return; }
+            if (this.stDoneFlag) { return; }
+            this.processByte(chunk[i]);
+        }
+    }
+
+    public GifImage finish() {
+        if (this.stErrCode != 0) {
+            GifImage bad = new GifImage(0, 0);
+            bad.setErrorState(this.stErrCode, this.stErrText);
+            return bad;
+        }
+        if (this.stDoneFlag == false) {
+            GifImage trunc = new GifImage(0, 0);
+            trunc.setErrorState(3, "truncated stream");
+            return trunc;
+        }
+        GifImage img = new GifImage(this.stImgW, this.stImgH);
+        img.setVersion(this.stVer);
+        img.setBackgroundIndex(this.stBgIndex);
+        img.setAspectRatio(this.stAspect);
+        img.setColorResolution(this.stColorRes);
+        if (this.stGlobalPalSize > 0) { img.setGlobalPalette(this.stGlobalPal, this.stGlobalPalSize); }
+        for (int i = 0; i < this.stFrames.length; i++) { img.addFrame(this.stFrames[i]); }
+        if (this.stLoopSet) { img.setLoopCount(this.stLoopCount); }
+        for (int i = 0; i < this.stComments.length; i++) { img.addComment(this.stComments[i]); }
+        for (int i = 0; i < this.stAppIds.length; i++) {
+            int[] header = new int[11];
+            for (int j = 0; j < 11; j++) { header[j] = this.stAppHdr[i * 11 + j]; }
+            int[] payload = new int[this.stAppLen[i]];
+            for (int j = 0; j < this.stAppLen[i]; j++) { payload[j] = this.stAppPay[this.stAppOff[i] + j]; }
+            img.addAppExtensionRaw(header, payload);
+        }
+        if (this.stHasPlain) { img.setPlainText(this.stPlainText, this.stPlainLeft, this.stPlainTop, this.stPlainWidth, this.stPlainHeight, this.stPlainCellW, this.stPlainCellH, this.stPlainFg, this.stPlainBg); }
+        return img;
+    }
+
+    void setErr(int code, string text) {
+        if (this.stErrCode == 0) {
+            this.stErrCode = code;
+            this.stErrText = text;
+        }
+    }
+
+    void initLzw() {
+        this.stLzwClear = 1 << this.stMinCode;
+        this.stLzwEoi = this.stLzwClear + 1;
+        this.stLzwWidth = this.stMinCode + 1;
+        this.stLzwNext = this.stLzwEoi + 1;
+        this.stLzwPrev = 0 - 1;
+        this.stLzwBitBuf = 0;
+        this.stLzwBitCnt = 0;
+        this.stLzwOutPos = 0;
+        this.stLzwExpected = this.stCurW * this.stCurH;
+        this.stLzwDone = false;
+        this.stLzwFailed = false;
+        for (int i = 0; i < this.stLzwClear; i++) {
+            this.stLzwPrefix[i] = 0 - 1;
+            this.stLzwSuffix[i] = i;
+        }
+        this.stLzwOut = new byte[this.stLzwExpected];
+    }
+
+    void lzwByte(int value) {
+        if (this.stLzwDone) { return; }
+        if (this.stLzwFailed) { return; }
+        this.stLzwBitBuf = this.stLzwBitBuf | (value << this.stLzwBitCnt);
+        this.stLzwBitCnt = this.stLzwBitCnt + 8;
+        while (this.stLzwBitCnt >= this.stLzwWidth) {
+            if (this.stLzwDone) { return; }
+            if (this.stLzwFailed) { return; }
+            if (this.stLzwOutPos >= this.stLzwExpected) {
+                this.stLzwDone = true;
+                return;
+            }
+            int code = this.stLzwBitBuf & ((1 << this.stLzwWidth) - 1);
+            this.stLzwBitBuf = this.stLzwBitBuf >> this.stLzwWidth;
+            this.stLzwBitCnt = this.stLzwBitCnt - this.stLzwWidth;
+            if (code == this.stLzwClear) {
+                this.stLzwWidth = this.stMinCode + 1;
+                this.stLzwNext = this.stLzwEoi + 1;
+                for (int i = 0; i < this.stLzwClear; i++) {
+                    this.stLzwPrefix[i] = 0 - 1;
+                    this.stLzwSuffix[i] = i;
+                }
+                this.stLzwPrev = 0 - 1;
+                continue;
+            }
+            if (code == this.stLzwEoi) {
+                this.stLzwDone = true;
+                return;
+            }
+            if (this.stLzwPrev == 0 - 1) {
+                if (code >= this.stLzwClear) {
+                    this.stLzwFailed = true;
+                    return;
+                }
+                this.stLzwOut[this.stLzwOutPos] = code;
+                this.stLzwOutPos++;
+                if (this.stLzwOutPos >= this.stLzwExpected) {
+                    this.stLzwDone = true;
+                    return;
+                }
+                this.stLzwPrev = code;
+                continue;
+            }
+            int stackLen = 0;
+            int firstChar = 0;
+            bool kwk = false;
+            if (code < this.stLzwNext) {
+                int cur = code;
+                while (cur != 0 - 1) {
+                    this.stLzwStack[stackLen] = this.stLzwSuffix[cur];
+                    stackLen++;
+                    cur = this.stLzwPrefix[cur];
+                }
+                firstChar = this.stLzwStack[stackLen - 1];
+            } else {
+                if (code == this.stLzwNext) {
+                    kwk = true;
+                    int cur = this.stLzwPrev;
+                    while (cur != 0 - 1) {
+                        this.stLzwStack[stackLen] = this.stLzwSuffix[cur];
+                        stackLen++;
+                        cur = this.stLzwPrefix[cur];
+                    }
+                    firstChar = this.stLzwStack[stackLen - 1];
+                } else {
+                    this.stLzwFailed = true;
+                    return;
+                }
+            }
+            for (int i = stackLen - 1; i >= 0; i--) {
+                this.stLzwOut[this.stLzwOutPos] = this.stLzwStack[i];
+                this.stLzwOutPos++;
+                if (this.stLzwOutPos >= this.stLzwExpected) {
+                    this.stLzwDone = true;
+                    return;
+                }
+            }
+            if (kwk) {
+                this.stLzwOut[this.stLzwOutPos] = firstChar;
+                this.stLzwOutPos++;
+                if (this.stLzwOutPos >= this.stLzwExpected) {
+                    this.stLzwDone = true;
+                    return;
+                }
+            }
+            if (this.stLzwNext < 4096) {
+                this.stLzwPrefix[this.stLzwNext] = this.stLzwPrev;
+                this.stLzwSuffix[this.stLzwNext] = firstChar;
+                this.stLzwNext++;
+                if (this.stLzwNext > (1 << this.stLzwWidth) - 1 && this.stLzwWidth < 12) {
+                    this.stLzwWidth++;
+                }
+            }
+            this.stLzwPrev = code;
+        }
+    }
+
+    void endSubblocks() {
+        if (this.stSubKind == 4) {
+            if (this.stLzwFailed) {
+                this.setErr(6, "corrupt lzw stream");
+                return;
+            }
+            if (this.stLzwOutPos < this.stLzwExpected) {
+                this.setErr(3, "truncated lzw stream");
+                return;
+            }
+            for (int i = 0; i < this.stLzwExpected; i++) {
+                if (this.stLzwOut[i] >= this.stCurPalSize) {
+                    this.setErr(5, "palette index out of range");
+                    return;
+                }
+            }
+            byte[] indices = this.stLzwOut;
+            if (this.stCurInterlace) {
+                byte[] ordered = new byte[this.stLzwExpected];
+                int srcRow = 0;
+                int pass = 0;
+                int[] starts = [0, 4, 2, 1];
+                int[] steps = [8, 8, 4, 2];
+                while (pass < 4) {
+                    int row = starts[pass];
+                    while (row < this.stCurH) {
+                        for (int x = 0; x < this.stCurW; x++) {
+                            ordered[row * this.stCurW + x] = indices[srcRow * this.stCurW + x];
+                        }
+                        srcRow++;
+                        row = row + steps[pass];
+                    }
+                    pass++;
+                }
+                indices = ordered;
+            }
+            int trans = this.stPendTrans;
+            if (this.stHasPend == false) { trans = 0 - 1; }
+            GifFrame frame = new GifFrame(this.stCurW, this.stCurH, this.stCurLeft, this.stCurTop, indices, this.stCurPal, this.stCurPalSize, this.stPendDelay, this.stPendDisposal, trans, this.stPendUser, this.stCurInterlace, this.stHasPend);
+            this.stFrames.push(frame);
+            this.stReady.push(frame);
+            if (this.stFrames.length > 10000) {
+                this.setErr(9, "too many frames");
+                return;
+            }
+            this.stHasPend = false;
+            this.stPendDelay = 0;
+            this.stPendDisposal = 0;
+            this.stPendTrans = 0 - 1;
+            this.stPendUser = false;
+            this.stState = 3;
+            return;
+        }
+        if (this.stSubKind == 1) {
+            this.stComments.push(gifIntsToString(this.stColBuf, 0, this.stColBuf.length));
+            this.stState = 3;
+            return;
+        }
+        if (this.stSubKind == 2) {
+            this.stAppIds.push(this.stCurAppId);
+            this.stAppAuths.push(this.stCurAppAuth);
+            this.stAppTexts.push(gifIntsToString(this.stColBuf, 0, this.stColBuf.length));
+            this.stAppOff.push(this.stAppPay.length);
+            this.stAppLen.push(this.stColBuf.length);
+            for (int i = 0; i < 11; i++) { this.stAppHdr.push(this.stCurAppHdr[i]); }
+            for (int i = 0; i < this.stColBuf.length; i++) { this.stAppPay.push(this.stColBuf[i]); }
+            if (this.stCurAppId == "NETSCAPE" && this.stCurAppAuth == "2.0") {
+                if (this.stColBuf.length >= 3 && this.stColBuf[0] == 1) {
+                    if (this.stLoopSet == false) {
+                        this.stLoopSet = true;
+                        this.stLoopCount = this.stColBuf[1] | (this.stColBuf[2] << 8);
+                    }
+                }
+            }
+            this.stState = 3;
+            return;
+        }
+        if (this.stSubKind == 3) {
+            if (this.stHasPlain == false) {
+                this.stHasPlain = true;
+                this.stPlainText = gifIntsToString(this.stColBuf, 0, this.stColBuf.length);
+                this.stPlainLeft = this.stTmpPlainLeft;
+                this.stPlainTop = this.stTmpPlainTop;
+                this.stPlainWidth = this.stTmpPlainWidth;
+                this.stPlainHeight = this.stTmpPlainHeight;
+                this.stPlainCellW = this.stTmpPlainCellW;
+                this.stPlainCellH = this.stTmpPlainCellH;
+                this.stPlainFg = this.stTmpPlainFg;
+                this.stPlainBg = this.stTmpPlainBg;
+            }
+            this.stHasPend = false;
+            this.stState = 3;
+            return;
+        }
+        this.stState = 3;
+    }
+
+    void fixedDone() {
+        if (this.stState == 0) {
+            if (this.stFixed[0] != 71 || this.stFixed[1] != 73 || this.stFixed[2] != 70) {
+                this.setErr(1, "bad header");
+                return;
+            }
+            if (this.stFixed[3] == 56 && this.stFixed[4] == 55 && this.stFixed[5] == 97) {
+                this.stVer = "87a";
+            } else {
+                if (this.stFixed[3] == 56 && this.stFixed[4] == 57 && this.stFixed[5] == 97) {
+                    this.stVer = "89a";
+                } else {
+                    this.setErr(1, "bad header version");
+                    return;
+                }
+            }
+            this.stNeed = 7;
+            this.stCollectLen = 0;
+            this.stState = 1;
+            return;
+        }
+        if (this.stState == 1) {
+            this.stImgW = this.stFixed[0] | (this.stFixed[1] << 8);
+            this.stImgH = this.stFixed[2] | (this.stFixed[3] << 8);
+            int packed = this.stFixed[4];
+            this.stBgIndex = this.stFixed[5];
+            this.stAspect = this.stFixed[6];
+            this.stColorRes = (packed >> 4) & 7;
+            if (this.stImgW == 0 || this.stImgH == 0) {
+                this.setErr(2, "zero logical screen size");
+                return;
+            }
+            if (this.stImgW > 16384 || this.stImgH > 16384) {
+                this.setErr(9, "logical screen too large");
+                return;
+            }
+            if (this.stImgW * this.stImgH > 67108864) {
+                this.setErr(9, "logical screen too large");
+                return;
+            }
+            if ((packed & 128) != 0) {
+                this.stGctNeed = (1 << ((packed & 7) + 1)) * 3;
+                this.stNeed = this.stGctNeed;
+                this.stCollectLen = 0;
+                this.stState = 2;
+                return;
+            }
+            this.stState = 3;
+            return;
+        }
+        if (this.stState == 2) {
+            this.stGlobalPal = new byte[this.stGctNeed];
+            for (int i = 0; i < this.stGctNeed; i++) { this.stGlobalPal[i] = this.stFixed[i]; }
+            this.stGlobalPalSize = this.stGctNeed / 3;
+            this.stState = 3;
+            return;
+        }
+        if (this.stState == 4) {
+            this.stCurLeft = this.stFixed[0] | (this.stFixed[1] << 8);
+            this.stCurTop = this.stFixed[2] | (this.stFixed[3] << 8);
+            this.stCurW = this.stFixed[4] | (this.stFixed[5] << 8);
+            this.stCurH = this.stFixed[6] | (this.stFixed[7] << 8);
+            int fpacked = this.stFixed[8];
+            this.stCurInterlace = (fpacked & 64) != 0;
+            if (this.stCurW == 0 || this.stCurH == 0) {
+                this.setErr(2, "zero frame size");
+                return;
+            }
+            if (this.stCurW > 16384 || this.stCurH > 16384) {
+                this.setErr(9, "frame too large");
+                return;
+            }
+            if (this.stCurW * this.stCurH > 67108864) {
+                this.setErr(9, "frame too large");
+                return;
+            }
+            if ((fpacked & 128) != 0) {
+                this.stLctNeed = (1 << ((fpacked & 7) + 1)) * 3;
+                this.stNeed = this.stLctNeed;
+                this.stCollectLen = 0;
+                this.stState = 5;
+                return;
+            }
+            if (this.stGlobalPalSize == 0) {
+                this.setErr(4, "no color table");
+                return;
+            }
+            this.stCurPal = this.stGlobalPal;
+            this.stCurPalSize = this.stGlobalPalSize;
+            this.stState = 6;
+            return;
+        }
+        if (this.stState == 5) {
+            this.stCurPal = new byte[this.stLctNeed];
+            for (int i = 0; i < this.stLctNeed; i++) { this.stCurPal[i] = this.stFixed[i]; }
+            this.stCurPalSize = this.stLctNeed / 3;
+            this.stState = 6;
+            return;
+        }
+        if (this.stState == 9) {
+            int label = this.stFixed[0];
+            if (label == 249) {
+                this.stNeed = 1;
+                this.stCollectLen = 0;
+                this.stState = 10;
+                return;
+            }
+            if (label == 1) {
+                this.stNeed = 1;
+                this.stCollectLen = 0;
+                this.stState = 12;
+                return;
+            }
+            if (label == 255) {
+                this.stNeed = 1;
+                this.stCollectLen = 0;
+                this.stState = 14;
+                return;
+            }
+            this.stColBuf = [];
+            if (label == 254) { this.stSubKind = 1; } else { this.stSubKind = 0; }
+            this.stState = 7;
+            return;
+        }
+        if (this.stState == 10) {
+            if (this.stFixed[0] != 4) {
+                this.setErr(8, "bad graphic control extension size");
+                return;
+            }
+            this.stNeed = 5;
+            this.stCollectLen = 0;
+            this.stState = 11;
+            return;
+        }
+        if (this.stState == 11) {
+            if (this.stFixed[4] != 0) {
+                this.setErr(8, "bad graphic control extension terminator");
+                return;
+            }
+            int gpacked = this.stFixed[0];
+            int delay = this.stFixed[1] | (this.stFixed[2] << 8);
+            int transIdx = this.stFixed[3];
+            int disposal = (gpacked >> 2) & 7;
+            if (disposal > 3) { disposal = 0; }
+            this.stPendDisposal = disposal;
+            this.stPendDelay = delay;
+            this.stPendUser = (gpacked & 2) != 0;
+            if ((gpacked & 1) != 0) { this.stPendTrans = transIdx; } else { this.stPendTrans = 0 - 1; }
+            this.stHasPend = true;
+            this.stState = 3;
+            return;
+        }
+        if (this.stState == 12) {
+            if (this.stFixed[0] != 12) {
+                this.setErr(8, "bad plain text extension size");
+                return;
+            }
+            this.stNeed = 12;
+            this.stCollectLen = 0;
+            this.stState = 13;
+            return;
+        }
+        if (this.stState == 13) {
+            this.stTmpPlainLeft = this.stFixed[0] | (this.stFixed[1] << 8);
+            this.stTmpPlainTop = this.stFixed[2] | (this.stFixed[3] << 8);
+            this.stTmpPlainWidth = this.stFixed[4] | (this.stFixed[5] << 8);
+            this.stTmpPlainHeight = this.stFixed[6] | (this.stFixed[7] << 8);
+            this.stTmpPlainCellW = this.stFixed[8];
+            this.stTmpPlainCellH = this.stFixed[9];
+            this.stTmpPlainFg = this.stFixed[10];
+            this.stTmpPlainBg = this.stFixed[11];
+            this.stColBuf = [];
+            this.stSubKind = 3;
+            this.stState = 7;
+            return;
+        }
+        if (this.stState == 14) {
+            if (this.stFixed[0] != 11) {
+                this.setErr(8, "bad application extension size");
+                return;
+            }
+            this.stNeed = 11;
+            this.stCollectLen = 0;
+            this.stState = 15;
+            return;
+        }
+        if (this.stState == 15) {
+            this.stCurAppId = "";
+            for (int i = 0; i < 8; i++) { this.stCurAppId = this.stCurAppId + char(this.stFixed[i]); }
+            this.stCurAppAuth = "";
+            for (int i = 0; i < 3; i++) { this.stCurAppAuth = this.stCurAppAuth + char(this.stFixed[8 + i]); }
+            for (int i = 0; i < 11; i++) { this.stCurAppHdr[i] = this.stFixed[i]; }
+            this.stColBuf = [];
+            this.stSubKind = 2;
+            this.stState = 7;
+            return;
+        }
+        this.stState = 3;
+    }
+
+    void processByte(int value) {
+        if (this.stState == 3) {
+            if (value == 59) {
+                this.stDoneFlag = true;
+                this.stState = 16;
+                return;
+            }
+            if (value == 44) {
+                this.stNeed = 9;
+                this.stCollectLen = 0;
+                this.stState = 4;
+                return;
+            }
+            if (value == 33) {
+                this.stNeed = 1;
+                this.stCollectLen = 0;
+                this.stState = 9;
+                return;
+            }
+            this.setErr(8, "bad block introducer");
+            return;
+        }
+        if (this.stState == 6) {
+            if (value < 2 || value > 8) {
+                this.setErr(6, "bad lzw minimum code size");
+                return;
+            }
+            this.stMinCode = value;
+            this.initLzw();
+            this.stSubKind = 4;
+            this.stColBuf = [];
+            this.stState = 7;
+            return;
+        }
+        if (this.stState == 7) {
+            if (value == 0) {
+                this.endSubblocks();
+                return;
+            }
+            this.stSubRemaining = value;
+            this.stState = 8;
+            return;
+        }
+        if (this.stState == 8) {
+            if (this.stSubKind == 4) {
+                this.lzwByte(value);
+            } else {
+                if (this.stSubKind != 0) { this.stColBuf.push(value); }
+            }
+            this.stSubRemaining--;
+            if (this.stSubRemaining == 0) { this.stState = 7; }
+            return;
+        }
+        if (this.stState == 16) { return; }
+        this.stFixed[this.stCollectLen] = value;
+        this.stCollectLen++;
+        this.stNeed--;
+        if (this.stNeed == 0) { this.fixedDone(); }
+    }
+}
+
+public GifStream gifNewStream() {
+    return new GifStream();
+}

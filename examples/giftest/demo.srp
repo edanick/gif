@@ -1,0 +1,15 @@
+{
+    name: "giftest",
+    version: "0.1.0",
+    description: "Proof demo for the pure-Silver GIF codec: roundtrips, animation, extensions, corrupt inputs",
+    author: "Silver",
+    copyright: "Copyright 2026 Silver",
+    entry: "demo.sr",
+    sources: [
+        "demo.sr"
+    ],
+    output: "D:/silver game lib/gif/build/giftest.exe",
+    imports: [
+        "../../build/gif.qs"
+    ]
+}

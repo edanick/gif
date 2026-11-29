@@ -1,0 +1,16 @@
+{
+    name: "gif",
+    version: "0.1.0",
+    description: "Pure-Silver GIF decoder and encoder (87a/89a, LZW, animation)",
+    author: "Silver",
+    copyright: "Copyright 2026 Silver",
+    type: "quicksilver",
+    entry: "src/gif.sr",
+    sources: [
+        "src/gif.sr",
+        "src/decode.sr",
+        "src/encode.sr",
+        "src/stream.sr"
+    ],
+    output: "build/gif.qs"
+}

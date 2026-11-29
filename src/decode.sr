@@ -1,0 +1,961 @@
+mod export gif;
+
+int gifU16(byte[] data, int at) {
+    return data[at] | (data[at + 1] << 8);
+}
+
+string gifBytesToString(byte[] data, int start, int count) {
+    string s = "";
+    for (int i = 0; i < count; i++) {
+        s = s + char(data[start + i]);
+    }
+    return s;
+}
+
+string gifIntsToString(int[] data, int start, int count) {
+    string s = "";
+    for (int i = 0; i < count; i++) {
+        s = s + char(data[start + i] & 255);
+    }
+    return s;
+}
+
+class GifFrame {
+    private int frameWidth;
+    private int frameHeight;
+    private int frameLeft;
+    private int frameTop;
+    private byte[] frameIndices;
+    private byte[] framePalette;
+    private int framePalSize;
+    private int frameDelay;
+    private int frameDisposal;
+    private int frameTransIndex;
+    private bool frameUserInput;
+    private bool frameInterlace;
+    private bool frameHasGce;
+    private byte[] frameSource;
+
+    construct(int width, int height, int left, int top, byte[] indices, byte[] palette, int paletteSize, int delay, int disposal, int transIndex, bool userInput, bool interlace, bool hasGce) {
+        this.frameWidth = width;
+        this.frameHeight = height;
+        this.frameLeft = left;
+        this.frameTop = top;
+        this.frameIndices = indices;
+        this.framePalette = palette;
+        this.framePalSize = paletteSize;
+        this.frameDelay = delay;
+        this.frameDisposal = disposal;
+        this.frameTransIndex = transIndex;
+        this.frameUserInput = userInput;
+        this.frameInterlace = interlace;
+        this.frameHasGce = hasGce;
+        this.frameSource = new byte[0];
+    }
+
+    public int width() { return this.frameWidth; }
+
+    public int height() { return this.frameHeight; }
+
+    public int left() { return this.frameLeft; }
+
+    public int top() { return this.frameTop; }
+
+    public byte[] indices() { return this.frameIndices; }
+
+    public byte[] palette() { return this.framePalette; }
+
+    public int paletteSize() { return this.framePalSize; }
+
+    public int delay() { return this.frameDelay; }
+
+    public int disposal() { return this.frameDisposal; }
+
+    public int transparentIndex() { return this.frameTransIndex; }
+
+    public bool hasTransparency() { return this.frameTransIndex >= 0; }
+
+    public bool userInput() { return this.frameUserInput; }
+
+    public bool interlace() { return this.frameInterlace; }
+
+    public bool hasGce() { return this.frameHasGce; }
+
+    public byte[] sourceRgba() { return this.frameSource; }
+
+    public bool hasSource() { return this.frameSource.length > 0; }
+
+    public void setLeft(int value) { this.frameLeft = value; }
+
+    public void setTop(int value) { this.frameTop = value; }
+
+    public void setDelay(int value) { this.frameDelay = value; }
+
+    public void setDisposal(int value) { this.frameDisposal = value; }
+
+    public void setUserInput(bool value) { this.frameUserInput = value; }
+
+    public void setInterlace(bool value) { this.frameInterlace = value; }
+
+    public void setTransparentIndex(int value) { this.frameTransIndex = value; }
+
+    public void setSourceRgba(byte[] value) { this.frameSource = value; }
+
+    public byte[] rgba() {
+        if (this.frameSource.length > 0) { return this.frameSource; }
+        int count = this.frameWidth * this.frameHeight;
+        byte[] out = new byte[count * 4];
+        for (int i = 0; i < count; i++) {
+            int idx = this.frameIndices[i];
+            int dst = i * 4;
+            if (idx >= 0 && idx < this.framePalSize) {
+                out[dst] = this.framePalette[idx * 3];
+                out[dst + 1] = this.framePalette[idx * 3 + 1];
+                out[dst + 2] = this.framePalette[idx * 3 + 2];
+            }
+            if (this.frameTransIndex >= 0 && idx == this.frameTransIndex) {
+                out[dst + 3] = 0;
+            } else {
+                out[dst + 3] = 255;
+            }
+        }
+        return out;
+    }
+
+    public int redAt(int x, int y) {
+        if (x < 0 || y < 0 || x >= this.frameWidth || y >= this.frameHeight) { return 0; }
+        byte[] r = this.rgba();
+        return r[(y * this.frameWidth + x) * 4];
+    }
+
+    public int greenAt(int x, int y) {
+        if (x < 0 || y < 0 || x >= this.frameWidth || y >= this.frameHeight) { return 0; }
+        byte[] r = this.rgba();
+        return r[(y * this.frameWidth + x) * 4 + 1];
+    }
+
+    public int blueAt(int x, int y) {
+        if (x < 0 || y < 0 || x >= this.frameWidth || y >= this.frameHeight) { return 0; }
+        byte[] r = this.rgba();
+        return r[(y * this.frameWidth + x) * 4 + 2];
+    }
+
+    public int alphaAt(int x, int y) {
+        if (x < 0 || y < 0 || x >= this.frameWidth || y >= this.frameHeight) { return 0; }
+        byte[] r = this.rgba();
+        return r[(y * this.frameWidth + x) * 4 + 3];
+    }
+}
+
+class GifImage {
+    private int imgWidth;
+    private int imgHeight;
+    private bool okFlag;
+    private int errCode;
+    private string errText;
+    private string verText;
+    private int bgIndex;
+    private int aspectValue;
+    private int colorRes;
+    private byte[] globalPalette;
+    private int globalPalSize;
+    private GifFrame[] frames;
+    private int loopCountValue;
+    private string[] commentTexts;
+    private string[] appIds;
+    private string[] appAuths;
+    private string[] appTexts;
+    private int[] appHeaderNums;
+    private int[] appPayloadNums;
+    private int[] appPayloadOffs;
+    private int[] appPayloadLens;
+    private bool hasPlainTextFlag;
+    private string plainTextValue;
+    private int plainLeft;
+    private int plainTop;
+    private int plainWidth;
+    private int plainHeight;
+    private int plainCellWidth;
+    private int plainCellHeight;
+    private int plainFg;
+    private int plainBg;
+
+    construct(int width, int height) {
+        if (width < 0) { width = 0; }
+        if (height < 0) { height = 0; }
+        this.imgWidth = width;
+        this.imgHeight = height;
+        this.okFlag = true;
+        this.errCode = 0;
+        this.errText = "";
+        this.verText = "";
+        this.bgIndex = 0;
+        this.aspectValue = 0;
+        this.colorRes = 0;
+        this.globalPalette = new byte[0];
+        this.globalPalSize = 0;
+        this.frames = [];
+        this.loopCountValue = -1;
+        this.commentTexts = [];
+        this.appIds = [];
+        this.appAuths = [];
+        this.appTexts = [];
+        this.appHeaderNums = [];
+        this.appPayloadNums = [];
+        this.appPayloadOffs = [];
+        this.appPayloadLens = [];
+        this.hasPlainTextFlag = false;
+        this.plainTextValue = "";
+        this.plainLeft = 0;
+        this.plainTop = 0;
+        this.plainWidth = 0;
+        this.plainHeight = 0;
+        this.plainCellWidth = 0;
+        this.plainCellHeight = 0;
+        this.plainFg = 0;
+        this.plainBg = 0;
+    }
+
+    public int width() { return this.imgWidth; }
+
+    public int height() { return this.imgHeight; }
+
+    public bool valid() { return this.okFlag; }
+
+    public int error() { return this.errCode; }
+
+    public string errorMessage() { return this.errText; }
+
+    public string version() { return this.verText; }
+
+    public int backgroundIndex() { return this.bgIndex; }
+
+    public int aspectRatio() { return this.aspectValue; }
+
+    public int colorResolution() { return this.colorRes; }
+
+    public byte[] globalPalette() { return this.globalPalette; }
+
+    public int globalPaletteSize() { return this.globalPalSize; }
+
+    public bool hasGlobalPalette() { return this.globalPalSize > 0; }
+
+    public int frameCount() { return this.frames.length; }
+
+    public GifFrame frame(int index) {
+        if (index < 0 || index >= this.frames.length) { return null; }
+        return this.frames[index];
+    }
+
+    public int loopCount() { return this.loopCountValue; }
+
+    public int commentCount() { return this.commentTexts.length; }
+
+    public string comment(int index) {
+        if (index < 0 || index >= this.commentTexts.length) { return ""; }
+        return this.commentTexts[index];
+    }
+
+    public string commentText() {
+        if (this.commentTexts.length == 0) { return ""; }
+        return this.commentTexts[0];
+    }
+
+    public int appExtensionCount() { return this.appIds.length; }
+
+    public string appExtensionId(int index) {
+        if (index < 0 || index >= this.appIds.length) { return ""; }
+        return this.appIds[index];
+    }
+
+    public string appExtensionAuth(int index) {
+        if (index < 0 || index >= this.appAuths.length) { return ""; }
+        return this.appAuths[index];
+    }
+
+    public string appExtensionText(int index) {
+        if (index < 0 || index >= this.appTexts.length) { return ""; }
+        return this.appTexts[index];
+    }
+
+    public byte[] appExtensionHeader(int index) {
+        byte[] empty = new byte[0];
+        if (index < 0 || index >= this.appIds.length) { return empty; }
+        int base = index * 11;
+        byte[] out = new byte[11];
+        if (this.appHeaderNums.length >= base + 11) {
+            for (int i = 0; i < 11; i++) { out[i] = this.appHeaderNums[base + i]; }
+        } else {
+            string id = this.appExtensionId(index);
+            string auth = this.appExtensionAuth(index);
+            for (int i = 0; i < 11; i++) { out[i] = 32; }
+            for (int i = 0; i < 8; i++) {
+                if (i < id.length) { out[i] = int(id[i]) & 255; }
+            }
+            for (int i = 0; i < 3; i++) {
+                if (i < auth.length) { out[8 + i] = int(auth[i]) & 255; }
+            }
+        }
+        return out;
+    }
+
+    public byte[] appExtensionData(int index) {
+        byte[] empty = new byte[0];
+        if (index < 0 || index >= this.appPayloadOffs.length) { return empty; }
+        int off = this.appPayloadOffs[index];
+        int len = this.appPayloadLens[index];
+        byte[] out = new byte[len];
+        for (int i = 0; i < len; i++) { out[i] = this.appPayloadNums[off + i]; }
+        return out;
+    }
+
+    public bool appExtensionIsNetscape(int index) {
+        if (index < 0 || index >= this.appIds.length) { return false; }
+        if (this.appExtensionId(index) == "NETSCAPE") {
+            if (this.appExtensionAuth(index) == "2.0") { return true; }
+        }
+        return false;
+    }
+
+    public bool hasPlainText() { return this.hasPlainTextFlag; }
+
+    public string plainText() { return this.plainTextValue; }
+
+    public int plainTextLeft() { return this.plainLeft; }
+
+    public int plainTextTop() { return this.plainTop; }
+
+    public int plainTextWidth() { return this.plainWidth; }
+
+    public int plainTextHeight() { return this.plainHeight; }
+
+    public int plainTextCellWidth() { return this.plainCellWidth; }
+
+    public int plainTextCellHeight() { return this.plainCellHeight; }
+
+    public int plainTextForeground() { return this.plainFg; }
+
+    public int plainTextBackground() { return this.plainBg; }
+
+    public void setErrorState(int code, string text) {
+        this.errCode = code;
+        this.errText = text;
+        if (code != 0) { this.okFlag = false; }
+    }
+
+    public void setVersion(string value) { this.verText = value; }
+
+    public void setBackgroundIndex(int value) { this.bgIndex = value; }
+
+    public void setAspectRatio(int value) { this.aspectValue = value; }
+
+    public void setColorResolution(int value) { this.colorRes = value; }
+
+    public void setGlobalPalette(byte[] palette, int size) {
+        this.globalPalette = palette;
+        this.globalPalSize = size;
+    }
+
+    public void setLoopCount(int value) { this.loopCountValue = value; }
+
+    public void addFrame(GifFrame frame) { this.frames.push(frame); }
+
+    public void addComment(string text) { this.commentTexts.push(text); }
+
+    public void addAppExtension(string id, string auth, string text) {
+        int[] header = new int[11];
+        for (int i = 0; i < 8; i++) {
+            if (i < id.length) { header[i] = int(id[i]) & 255; } else { header[i] = 32; }
+        }
+        for (int i = 0; i < 3; i++) {
+            if (i < auth.length) { header[8 + i] = int(auth[i]) & 255; } else { header[8 + i] = 32; }
+        }
+        int[] payload = new int[text.length];
+        for (int i = 0; i < text.length; i++) { payload[i] = int(text[i]) & 255; }
+        this.addAppExtensionRaw(header, payload);
+    }
+
+    public void addAppExtensionRaw(int[] header, int[] payload) {
+        int[] h = new int[11];
+        for (int i = 0; i < 11; i++) {
+            if (i < header.length) { h[i] = header[i] & 255; } else { h[i] = 32; }
+        }
+        string id = "";
+        for (int i = 0; i < 8; i++) { id = id + char(h[i]); }
+        string auth = "";
+        for (int i = 0; i < 3; i++) { auth = auth + char(h[8 + i]); }
+        string text = "";
+        for (int i = 0; i < payload.length; i++) { text = text + char(payload[i] & 255); }
+        this.appIds.push(id);
+        this.appAuths.push(auth);
+        this.appTexts.push(text);
+        int off = this.appPayloadNums.length;
+        this.appPayloadOffs.push(off);
+        this.appPayloadLens.push(payload.length);
+        for (int i = 0; i < 11; i++) { this.appHeaderNums.push(h[i]); }
+        for (int i = 0; i < payload.length; i++) { this.appPayloadNums.push(payload[i] & 255); }
+    }
+
+    public void setPlainText(string text, int left, int top, int width, int height, int cellWidth, int cellHeight, int fg, int bg) {
+        this.hasPlainTextFlag = true;
+        this.plainTextValue = text;
+        this.plainLeft = left;
+        this.plainTop = top;
+        this.plainWidth = width;
+        this.plainHeight = height;
+        this.plainCellWidth = cellWidth;
+        this.plainCellHeight = cellHeight;
+        this.plainFg = fg;
+        this.plainBg = bg;
+    }
+
+    public byte[] compositedRgba(int target) {
+        byte[] empty = [];
+        if (this.okFlag == false) { return empty; }
+        if (this.frames.length == 0) { return empty; }
+        if (target < 0 || target >= this.frames.length) { return empty; }
+        int bgR = 0;
+        int bgG = 0;
+        int bgB = 0;
+        int bgA = 0;
+        if (this.globalPalSize > 0 && this.bgIndex >= 0 && this.bgIndex < this.globalPalSize) {
+            bgR = this.globalPalette[this.bgIndex * 3];
+            bgG = this.globalPalette[this.bgIndex * 3 + 1];
+            bgB = this.globalPalette[this.bgIndex * 3 + 2];
+        }
+        byte[] canvas = new byte[this.imgWidth * this.imgHeight * 4];
+        for (int i = 0; i < this.imgWidth * this.imgHeight; i++) {
+            canvas[i * 4] = bgR;
+            canvas[i * 4 + 1] = bgG;
+            canvas[i * 4 + 2] = bgB;
+            canvas[i * 4 + 3] = bgA;
+        }
+        int frameIndex = 0;
+        while (frameIndex <= target) {
+            GifFrame f = this.frames[frameIndex];
+            byte[] snap = new byte[0];
+            int snapLeft = 0;
+            int snapTop = 0;
+            int snapWidth = 0;
+            int snapHeight = 0;
+            if (f.disposal() == 3) {
+                snapLeft = f.left();
+                snapTop = f.top();
+                if (snapLeft < 0) { snapLeft = 0; }
+                if (snapTop < 0) { snapTop = 0; }
+                snapWidth = f.width();
+                snapHeight = f.height();
+                if (snapLeft + snapWidth > this.imgWidth) { snapWidth = this.imgWidth - snapLeft; }
+                if (snapTop + snapHeight > this.imgHeight) { snapHeight = this.imgHeight - snapTop; }
+                if (snapWidth < 0) { snapWidth = 0; }
+                if (snapHeight < 0) { snapHeight = 0; }
+                snap = new byte[snapWidth * snapHeight * 4];
+                for (int y = 0; y < snapHeight; y++) {
+                    for (int x = 0; x < snapWidth; x++) {
+                        int src = ((snapTop + y) * this.imgWidth + snapLeft + x) * 4;
+                        int dst = (y * snapWidth + x) * 4;
+                        snap[dst] = canvas[src];
+                        snap[dst + 1] = canvas[src + 1];
+                        snap[dst + 2] = canvas[src + 2];
+                        snap[dst + 3] = canvas[src + 3];
+                    }
+                }
+            }
+            for (int y = 0; y < f.height(); y++) {
+                int cy = f.top() + y;
+                if (cy < 0 || cy >= this.imgHeight) { continue; }
+                for (int x = 0; x < f.width(); x++) {
+                    int cx = f.left() + x;
+                    if (cx < 0 || cx >= this.imgWidth) { continue; }
+                    int idx = f.indices()[y * f.width() + x];
+                    if (f.hasTransparency() && idx == f.transparentIndex()) { continue; }
+                    if (idx < 0 || idx >= f.paletteSize()) { continue; }
+                    int dst = (cy * this.imgWidth + cx) * 4;
+                    canvas[dst] = f.palette()[idx * 3];
+                    canvas[dst + 1] = f.palette()[idx * 3 + 1];
+                    canvas[dst + 2] = f.palette()[idx * 3 + 2];
+                    canvas[dst + 3] = 255;
+                }
+            }
+            if (frameIndex == target) { return canvas; }
+            if (f.disposal() == 2) {
+                int cl = f.left();
+                int ct = f.top();
+                for (int y = 0; y < f.height(); y++) {
+                    int cy = ct + y;
+                    if (cy < 0 || cy >= this.imgHeight) { continue; }
+                    for (int x = 0; x < f.width(); x++) {
+                        int cx = cl + x;
+                        if (cx < 0 || cx >= this.imgWidth) { continue; }
+                        int dst = (cy * this.imgWidth + cx) * 4;
+                        canvas[dst] = bgR;
+                        canvas[dst + 1] = bgG;
+                        canvas[dst + 2] = bgB;
+                        canvas[dst + 3] = bgA;
+                    }
+                }
+            } else {
+                if (f.disposal() == 3) {
+                    for (int y = 0; y < snapHeight; y++) {
+                        for (int x = 0; x < snapWidth; x++) {
+                            int dst = ((snapTop + y) * this.imgWidth + snapLeft + x) * 4;
+                            int src = (y * snapWidth + x) * 4;
+                            canvas[dst] = snap[src];
+                            canvas[dst + 1] = snap[src + 1];
+                            canvas[dst + 2] = snap[src + 2];
+                            canvas[dst + 3] = snap[src + 3];
+                        }
+                    }
+                }
+            }
+            frameIndex++;
+        }
+        return canvas;
+    }
+
+    public byte[] rgba() { return this.compositedRgba(0); }
+}
+
+GifImage gifInvalidImage(int errorCode, string errorText) {
+    GifImage img = new GifImage(0, 0);
+    img.setErrorState(errorCode, errorText);
+    return img;
+}
+
+public string gifErrorName(int code) {
+    if (code == 0) { return "E_OK"; }
+    if (code == 1) { return "E_BAD_HEADER"; }
+    if (code == 2) { return "E_BAD_LSD"; }
+    if (code == 3) { return "E_TRUNCATED"; }
+    if (code == 4) { return "E_NO_PALETTE"; }
+    if (code == 5) { return "E_BAD_INDEX"; }
+    if (code == 6) { return "E_LZW"; }
+    if (code == 7) { return "E_FILE_UNREADABLE"; }
+    if (code == 8) { return "E_BAD_BLOCK"; }
+    if (code == 9) { return "E_TOO_LARGE"; }
+    return "E_UNKNOWN";
+}
+
+int gifLzwDecode(byte[] comp, int minCode, byte[] out, int expected) {
+    int clearCode = 1 << minCode;
+    int eoiCode = clearCode + 1;
+    int width = minCode + 1;
+    int nextCode = eoiCode + 1;
+    int[] prefix = new int[4096];
+    int[] suffix = new int[4096];
+    for (int i = 0; i < clearCode; i++) {
+        prefix[i] = 0 - 1;
+        suffix[i] = i;
+    }
+    int[] stack = new int[4096];
+    int bitBuffer = 0;
+    int bitCount = 0;
+    int bytePos = 0;
+    int prevCode = 0 - 1;
+    int outPos = 0;
+    while (true) {
+        while (bitCount < width) {
+            if (bytePos >= comp.length) {
+                if (outPos >= expected) { return 0; }
+                return 3;
+            }
+            bitBuffer = bitBuffer | (comp[bytePos] << bitCount);
+            bytePos++;
+            bitCount = bitCount + 8;
+        }
+        int code = bitBuffer & ((1 << width) - 1);
+        bitBuffer = bitBuffer >> width;
+        bitCount = bitCount - width;
+        if (code == clearCode) {
+            width = minCode + 1;
+            nextCode = eoiCode + 1;
+            for (int i = 0; i < clearCode; i++) {
+                prefix[i] = 0 - 1;
+                suffix[i] = i;
+            }
+            prevCode = 0 - 1;
+            continue;
+        }
+        if (code == eoiCode) { break; }
+        if (prevCode == 0 - 1) {
+            if (code >= clearCode) { return 6; }
+            out[outPos] = code;
+            outPos++;
+            if (outPos >= expected) { return 0; }
+            prevCode = code;
+            continue;
+        }
+        int stackLen = 0;
+        int firstChar = 0;
+        bool kwk = false;
+        if (code < nextCode) {
+            int cur = code;
+            while (cur != 0 - 1) {
+                stack[stackLen] = suffix[cur];
+                stackLen++;
+                cur = prefix[cur];
+            }
+            firstChar = stack[stackLen - 1];
+        } else {
+            if (code == nextCode) {
+                kwk = true;
+                int cur = prevCode;
+                while (cur != 0 - 1) {
+                    stack[stackLen] = suffix[cur];
+                    stackLen++;
+                    cur = prefix[cur];
+                }
+                firstChar = stack[stackLen - 1];
+            } else {
+                return 6;
+            }
+        }
+        for (int i = stackLen - 1; i >= 0; i--) {
+            out[outPos] = stack[i];
+            outPos++;
+            if (outPos >= expected) { return 0; }
+        }
+        if (kwk) {
+            out[outPos] = firstChar;
+            outPos++;
+            if (outPos >= expected) { return 0; }
+        }
+        if (nextCode < 4096) {
+            prefix[nextCode] = prevCode;
+            suffix[nextCode] = firstChar;
+            nextCode++;
+            if (nextCode > (1 << width) - 1 && width < 12) {
+                width++;
+            }
+        }
+        prevCode = code;
+    }
+    if (outPos < expected) { return 3; }
+    return 0;
+}
+
+public GifImage gifDecodeBytes(byte[] data) {
+    if (data.length < 6) { return gifInvalidImage(1, "bad header"); }
+    if (data[0] != 71 || data[1] != 73 || data[2] != 70) { return gifInvalidImage(1, "bad header"); }
+    string ver = "";
+    if (data[3] == 56 && data[4] == 55 && data[5] == 97) { ver = "87a"; } else {
+        if (data[3] == 56 && data[4] == 57 && data[5] == 97) { ver = "89a"; } else {
+            return gifInvalidImage(1, "bad header version");
+        }
+    }
+    if (data.length < 13) { return gifInvalidImage(3, "truncated logical screen descriptor"); }
+    int imgW = gifU16(data, 6);
+    int imgH = gifU16(data, 8);
+    int packed = data[10];
+    int bgIndex = data[11];
+    int aspect = data[12];
+    if (imgW == 0 || imgH == 0) { return gifInvalidImage(2, "zero logical screen size"); }
+    if (imgW > 16384 || imgH > 16384) { return gifInvalidImage(9, "logical screen too large"); }
+    if (imgW * imgH > 67108864) { return gifInvalidImage(9, "logical screen too large"); }
+    int pos = 13;
+    byte[] globalPal = new byte[0];
+    int globalPalSize = 0;
+    if ((packed & 128) != 0) {
+        int size = 1 << ((packed & 7) + 1);
+        if (pos + size * 3 > data.length) { return gifInvalidImage(3, "truncated global color table"); }
+        globalPal = new byte[size * 3];
+        for (int i = 0; i < size * 3; i++) { globalPal[i] = data[pos + i]; }
+        globalPalSize = size;
+        pos = pos + size * 3;
+    }
+    GifFrame[] frames = [];
+    int loopCount = 0 - 1;
+    bool loopSet = false;
+    string[] comments = [];
+    string[] appIds = [];
+    string[] appAuths = [];
+    string[] appTexts = [];
+    int[] appHdrL = [];
+    int[] appPayL = [];
+    int[] appOffL = [];
+    int[] appLenL = [];
+    bool hasPlain = false;
+    string plainText = "";
+    int plainLeft = 0;
+    int plainTop = 0;
+    int plainWidth = 0;
+    int plainHeight = 0;
+    int plainCellW = 0;
+    int plainCellH = 0;
+    int plainFg = 0;
+    int plainBg = 0;
+    int pendDelay = 0;
+    int pendDisposal = 0;
+    int pendTrans = 0 - 1;
+    bool pendUser = false;
+    bool hasPend = false;
+    bool done = false;
+    while (done == false) {
+        if (pos >= data.length) { return gifInvalidImage(3, "missing trailer"); }
+        int block = data[pos];
+        pos++;
+        if (block == 59) {
+            done = true;
+        } else {
+            if (block == 44) {
+                if (pos + 9 > data.length) { return gifInvalidImage(3, "truncated image descriptor"); }
+                int left = gifU16(data, pos);
+                int top = gifU16(data, pos + 2);
+                int fw = gifU16(data, pos + 4);
+                int fh = gifU16(data, pos + 6);
+                int fpacked = data[pos + 8];
+                pos = pos + 9;
+                if (fw == 0 || fh == 0) { return gifInvalidImage(2, "zero frame size"); }
+                if (fw > 16384 || fh > 16384) { return gifInvalidImage(9, "frame too large"); }
+                if (fw * fh > 67108864) { return gifInvalidImage(9, "frame too large"); }
+                byte[] palette = new byte[0];
+                int palSize = 0;
+                if ((fpacked & 128) != 0) {
+                    int size = 1 << ((fpacked & 7) + 1);
+                    if (pos + size * 3 > data.length) { return gifInvalidImage(3, "truncated local color table"); }
+                    palette = new byte[size * 3];
+                    for (int i = 0; i < size * 3; i++) { palette[i] = data[pos + i]; }
+                    palSize = size;
+                    pos = pos + size * 3;
+                } else {
+                    if (globalPalSize == 0) { return gifInvalidImage(4, "no color table"); }
+                    palette = globalPal;
+                    palSize = globalPalSize;
+                }
+                bool interlace = (fpacked & 64) != 0;
+                if (pos >= data.length) { return gifInvalidImage(3, "truncated image data"); }
+                int minCode = data[pos];
+                pos++;
+                if (minCode < 2 || minCode > 8) { return gifInvalidImage(6, "bad lzw minimum code size"); }
+                int[] compBuf = [];
+                bool subDone = false;
+                while (subDone == false) {
+                    if (pos >= data.length) { return gifInvalidImage(3, "truncated image sub-blocks"); }
+                    int sz = data[pos];
+                    pos++;
+                    if (sz == 0) {
+                        subDone = true;
+                    } else {
+                        if (pos + sz > data.length) { return gifInvalidImage(3, "truncated image sub-blocks"); }
+                        for (int i = 0; i < sz; i++) { compBuf.push(data[pos + i]); }
+                        pos = pos + sz;
+                    }
+                }
+                byte[] comp = new byte[compBuf.length];
+                for (int i = 0; i < compBuf.length; i++) { comp[i] = compBuf[i]; }
+                int expected = fw * fh;
+                byte[] indices = new byte[expected];
+                int rc = gifLzwDecode(comp, minCode, indices, expected);
+                if (rc != 0) {
+                    if (rc == 3) { return gifInvalidImage(3, "truncated lzw stream"); }
+                    return gifInvalidImage(6, "corrupt lzw stream");
+                }
+                for (int i = 0; i < expected; i++) {
+                    if (indices[i] < 0 || indices[i] >= palSize) { return gifInvalidImage(5, "palette index out of range"); }
+                }
+                if (interlace) {
+                    byte[] ordered = new byte[expected];
+                    int srcRow = 0;
+                    int pass = 0;
+                    int[] starts = [0, 4, 2, 1];
+                    int[] steps = [8, 8, 4, 2];
+                    while (pass < 4) {
+                        int row = starts[pass];
+                        while (row < fh) {
+                            for (int x = 0; x < fw; x++) {
+                                ordered[row * fw + x] = indices[srcRow * fw + x];
+                            }
+                            srcRow++;
+                            row = row + steps[pass];
+                        }
+                        pass++;
+                    }
+                    indices = ordered;
+                }
+                int trans = pendTrans;
+                if (hasPend == false) { trans = 0 - 1; }
+                GifFrame frame = new GifFrame(fw, fh, left, top, indices, palette, palSize, pendDelay, pendDisposal, trans, pendUser, interlace, hasPend);
+                frames.push(frame);
+                if (frames.length > 10000) { return gifInvalidImage(9, "too many frames"); }
+                hasPend = false;
+                pendDelay = 0;
+                pendDisposal = 0;
+                pendTrans = 0 - 1;
+                pendUser = false;
+            } else {
+                if (block == 33) {
+                    if (pos >= data.length) { return gifInvalidImage(3, "truncated extension"); }
+                    int label = data[pos];
+                    pos++;
+                    if (label == 249) {
+                        if (pos >= data.length) { return gifInvalidImage(3, "truncated graphic control extension"); }
+                        int sz = data[pos];
+                        pos++;
+                        if (sz != 4) { return gifInvalidImage(8, "bad graphic control extension size"); }
+                        if (pos + 5 > data.length) { return gifInvalidImage(3, "truncated graphic control extension"); }
+                        int gpacked = data[pos];
+                        int delay = gifU16(data, pos + 1);
+                        int transIdx = data[pos + 3];
+                        int term = data[pos + 4];
+                        pos = pos + 5;
+                        if (term != 0) { return gifInvalidImage(8, "bad graphic control extension terminator"); }
+                        int disposal = (gpacked >> 2) & 7;
+                        if (disposal > 3) { disposal = 0; }
+                        pendDisposal = disposal;
+                        pendDelay = delay;
+                        pendUser = (gpacked & 2) != 0;
+                        if ((gpacked & 1) != 0) { pendTrans = transIdx; } else { pendTrans = 0 - 1; }
+                        hasPend = true;
+                    } else {
+                        if (label == 1) {
+                            if (pos >= data.length) { return gifInvalidImage(3, "truncated plain text extension"); }
+                            int sz = data[pos];
+                            pos++;
+                            if (sz != 12) { return gifInvalidImage(8, "bad plain text extension size"); }
+                            if (pos + 12 > data.length) { return gifInvalidImage(3, "truncated plain text extension"); }
+                            int tLeft = gifU16(data, pos);
+                            int tTop = gifU16(data, pos + 2);
+                            int tWidth = gifU16(data, pos + 4);
+                            int tHeight = gifU16(data, pos + 6);
+                            int cellW = data[pos + 8];
+                            int cellH = data[pos + 9];
+                            int fg = data[pos + 10];
+                            int bg = data[pos + 11];
+                            pos = pos + 12;
+                            int[] textBuf = [];
+                            bool textDone = false;
+                            while (textDone == false) {
+                                if (pos >= data.length) { return gifInvalidImage(3, "truncated plain text sub-blocks"); }
+                                int ssz = data[pos];
+                                pos++;
+                                if (ssz == 0) {
+                                    textDone = true;
+                                } else {
+                                    if (pos + ssz > data.length) { return gifInvalidImage(3, "truncated plain text sub-blocks"); }
+                                    for (int i = 0; i < ssz; i++) { textBuf.push(data[pos + i]); }
+                                    pos = pos + ssz;
+                                }
+                            }
+                            if (hasPlain == false) {
+                                hasPlain = true;
+                                plainText = gifIntsToString(textBuf, 0, textBuf.length);
+                                plainLeft = tLeft;
+                                plainTop = tTop;
+                                plainWidth = tWidth;
+                                plainHeight = tHeight;
+                                plainCellW = cellW;
+                                plainCellH = cellH;
+                                plainFg = fg;
+                                plainBg = bg;
+                            }
+                            hasPend = false;
+                        } else {
+                            if (label == 254) {
+                                int[] buf = [];
+                                bool bufDone = false;
+                                while (bufDone == false) {
+                                    if (pos >= data.length) { return gifInvalidImage(3, "truncated comment sub-blocks"); }
+                                    int ssz = data[pos];
+                                    pos++;
+                                    if (ssz == 0) {
+                                        bufDone = true;
+                                    } else {
+                                        if (pos + ssz > data.length) { return gifInvalidImage(3, "truncated comment sub-blocks"); }
+                                        for (int i = 0; i < ssz; i++) { buf.push(data[pos + i]); }
+                                        pos = pos + ssz;
+                                    }
+                                }
+                                comments.push(gifIntsToString(buf, 0, buf.length));
+                            } else {
+                                if (label == 255) {
+                                    if (pos >= data.length) { return gifInvalidImage(3, "truncated application extension"); }
+                                    int sz = data[pos];
+                                    pos++;
+                                    if (sz != 11) { return gifInvalidImage(8, "bad application extension size"); }
+                                    if (pos + 11 > data.length) { return gifInvalidImage(3, "truncated application extension"); }
+                                    string appId = gifBytesToString(data, pos, 8);
+                                    string appAuth = gifBytesToString(data, pos + 8, 3);
+                                    for (int i = 0; i < 11; i++) { appHdrL.push(data[pos + i]); }
+                                    pos = pos + 11;
+                                    int[] buf = [];
+                                    bool bufDone = false;
+                                    while (bufDone == false) {
+                                        if (pos >= data.length) { return gifInvalidImage(3, "truncated application sub-blocks"); }
+                                        int ssz = data[pos];
+                                        pos++;
+                                        if (ssz == 0) {
+                                            bufDone = true;
+                                        } else {
+                                            if (pos + ssz > data.length) { return gifInvalidImage(3, "truncated application sub-blocks"); }
+                                            for (int i = 0; i < ssz; i++) { buf.push(data[pos + i]); }
+                                            pos = pos + ssz;
+                                        }
+                                    }
+                                    appIds.push(appId);
+                                    appAuths.push(appAuth);
+                                    appTexts.push(gifIntsToString(buf, 0, buf.length));
+                                    appOffL.push(appPayL.length);
+                                    appLenL.push(buf.length);
+                                    for (int i = 0; i < buf.length; i++) { appPayL.push(buf[i]); }
+                                    if (appId == "NETSCAPE" && appAuth == "2.0") {
+                                        if (buf.length >= 3 && buf[0] == 1) {
+                                            if (loopSet == false) {
+                                                loopSet = true;
+                                                loopCount = buf[1] | (buf[2] << 8);
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    bool skipDone = false;
+                                    while (skipDone == false) {
+                                        if (pos >= data.length) { return gifInvalidImage(3, "truncated extension sub-blocks"); }
+                                        int ssz = data[pos];
+                                        pos++;
+                                        if (ssz == 0) {
+                                            skipDone = true;
+                                        } else {
+                                            if (pos + ssz > data.length) { return gifInvalidImage(3, "truncated extension sub-blocks"); }
+                                            pos = pos + ssz;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    return gifInvalidImage(8, "bad block introducer");
+                }
+            }
+        }
+    }
+    GifImage img = new GifImage(imgW, imgH);
+    img.setVersion(ver);
+    img.setBackgroundIndex(bgIndex);
+    img.setAspectRatio(aspect);
+    img.setColorResolution((packed >> 4) & 7);
+    if (globalPalSize > 0) { img.setGlobalPalette(globalPal, globalPalSize); }
+    for (int i = 0; i < frames.length; i++) { img.addFrame(frames[i]); }
+    if (loopSet) { img.setLoopCount(loopCount); }
+    for (int i = 0; i < comments.length; i++) { img.addComment(comments[i]); }
+    for (int i = 0; i < appIds.length; i++) {
+        int[] header = new int[11];
+        for (int j = 0; j < 11; j++) { header[j] = appHdrL[i * 11 + j]; }
+        int[] payload = new int[appLenL[i]];
+        for (int j = 0; j < appLenL[i]; j++) { payload[j] = appPayL[appOffL[i] + j]; }
+        img.addAppExtensionRaw(header, payload);
+    }
+    if (hasPlain) { img.setPlainText(plainText, plainLeft, plainTop, plainWidth, plainHeight, plainCellW, plainCellH, plainFg, plainBg); }
+    return img;
+}
+
+public GifImage gifDecode(string path) {
+    if (path == "") { return gifInvalidImage(7, "empty path"); }
+    if (fs.exists(path) == false) { return gifInvalidImage(7, "file not found"); }
+    byte[] data = new byte[0];
+    try {
+        data = fs.read(path);
+    } catch (string problem) {
+        return gifInvalidImage(7, "file unreadable");
+    }
+    return gifDecodeBytes(data);
+}

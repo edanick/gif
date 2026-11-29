@@ -1,0 +1,1924 @@
+import * from gif;
+
+int[] T_COUNT = [0];
+
+void tOk(bool cond, string tag) {
+    T_COUNT[0]++;
+    if (cond == false) {
+        printline("giftest: FAIL " + tag);
+        exit(1);
+    }
+}
+
+void tEq(int got, int want, string tag) {
+    T_COUNT[0]++;
+    if (got != want) {
+        printline("giftest: FAIL " + tag + " got=" + got + " want=" + want);
+        exit(1);
+    }
+}
+
+void tStr(string got, string want, string tag) {
+    T_COUNT[0]++;
+    if (got == want) {
+    } else {
+        printline("giftest: FAIL " + tag + " got=" + got + " want=" + want);
+        exit(1);
+    }
+}
+
+bool tBytesEq(byte[] a, byte[] b) {
+    if (a.length != b.length) { return false; }
+    for (int i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) { return false; }
+    }
+    return true;
+}
+
+void tBytesOk(byte[] got, byte[] want, string tag) {
+    T_COUNT[0]++;
+    if (tBytesEq(got, want) == false) {
+        printline("giftest: FAIL " + tag + " lengths got=" + got.length + " want=" + want.length);
+        exit(1);
+    }
+}
+
+int tPix(byte[] rgba, int width, int x, int y, int channel) {
+    return rgba[(y * width + x) * 4 + channel];
+}
+
+byte[] tPaletteColor(int index) {
+    byte[] out = new byte[4];
+    out[0] = (index * 37) % 256;
+    out[1] = (index * 91) % 256;
+    out[2] = (index * 53) % 256;
+    out[3] = 255;
+    return out;
+}
+
+byte[] tMakeRgba(int width, int height, int mode) {
+    byte[] rgba = new byte[width * height * 4];
+    int state = 12345;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            int at = (y * width + x) * 4;
+            if (mode == 0) {
+                rgba[at] = 200;
+                rgba[at + 1] = 30;
+                rgba[at + 2] = 40;
+                rgba[at + 3] = 255;
+            } else {
+                if (mode == 1) {
+                    byte[] c = tPaletteColor((x + y * width) % 256);
+                    rgba[at] = c[0];
+                    rgba[at + 1] = c[1];
+                    rgba[at + 2] = c[2];
+                    rgba[at + 3] = 255;
+                } else {
+                    if (mode == 2) {
+                        state = (state * 1103515245 + 12345) & 2147483647;
+                        int slot = (state >> 16) & 15;
+                        byte[] c = tPaletteColor(slot);
+                        rgba[at] = c[0];
+                        rgba[at + 1] = c[1];
+                        rgba[at + 2] = c[2];
+                        rgba[at + 3] = 255;
+                    } else {
+                        if (mode == 3) {
+                            if ((x + y) % 2 == 0) {
+                                rgba[at] = 255;
+                                rgba[at + 1] = 0;
+                                rgba[at + 2] = 0;
+                            } else {
+                                rgba[at] = 0;
+                                rgba[at + 1] = 0;
+                                rgba[at + 2] = 255;
+                            }
+                            rgba[at + 3] = 255;
+                        } else {
+                            if (mode == 4) {
+                                if (((x / 4) + y) % 2 == 0) {
+                                    rgba[at] = 10;
+                                    rgba[at + 1] = 200;
+                                    rgba[at + 2] = 10;
+                                } else {
+                                    rgba[at] = 10;
+                                    rgba[at + 1] = 10;
+                                    rgba[at + 2] = 200;
+                                }
+                                rgba[at + 3] = 255;
+                            } else {
+                                rgba[at] = (x * 255) / width;
+                                rgba[at + 1] = (y * 255) / height;
+                                rgba[at + 2] = 128;
+                                rgba[at + 3] = 255;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return rgba;
+}
+
+void tRoundtrip(int width, int height, int mode, string tag, string wantVersion) {
+    byte[] rgba = tMakeRgba(width, height, mode);
+    GifImage src = new GifImage(width, height);
+    src.addFrame(gifNewFrame(width, height, rgba));
+    byte[] enc = gifEncode(src);
+    tOk(enc.length > 0, tag + " encode nonempty");
+    tEq(enc[enc.length - 1], 59, tag + " trailer last");
+    tEq(enc[0], 71, tag + " header G");
+    tEq(enc[1], 73, tag + " header I");
+    tEq(enc[2], 70, tag + " header F");
+    string ver = "";
+    ver = ver + char(enc[3]);
+    ver = ver + char(enc[4]);
+    ver = ver + char(enc[5]);
+    tStr(ver, wantVersion, tag + " version");
+    GifImage dec = gifDecodeBytes(enc);
+    tOk(dec.valid(), tag + " decode valid error=" + dec.error());
+    tEq(dec.width(), width, tag + " width");
+    tEq(dec.height(), height, tag + " height");
+    tEq(dec.frameCount(), 1, tag + " frames");
+    tBytesOk(dec.compositedRgba(0), rgba, tag + " pixels");
+    GifImage dec2 = gifDecodeBytes(gifEncode(dec));
+    tOk(dec2.valid(), tag + " re-encode decode valid");
+    tBytesOk(dec2.compositedRgba(0), rgba, tag + " re-encode pixels");
+    tBytesOk(dec2.frame(0).indices(), dec.frame(0).indices(), tag + " re-encode indices");
+    printline("giftest: ok " + tag + " bytes=" + enc.length);
+}
+
+void tInvalid(byte[] data, int wantError, string tag) {
+    GifImage img = gifDecodeBytes(data);
+    T_COUNT[0]++;
+    if (img.valid()) {
+        printline("giftest: FAIL " + tag + " should be invalid");
+        exit(1);
+    }
+    if (img.error() != wantError) {
+        printline("giftest: FAIL " + tag + " got error=" + img.error() + " want=" + wantError);
+        exit(1);
+    }
+    printline("giftest: ok invalid " + tag + " error=" + img.error());
+}
+
+class TBuf {
+    private int[] a;
+
+    construct() { this.a = []; }
+
+    void p(int value) { this.a.push(value); }
+
+    void str(string text) {
+        for (int i = 0; i < text.length; i++) { this.a.push(int(text[i]) & 255); }
+    }
+
+    void u16(int value) {
+        this.a.push(value & 255);
+        this.a.push((value >> 8) & 255);
+    }
+
+    void image(int left, int top, int width, int height, int descPacked, byte[] palette, int minCode, byte[] lzw) {
+        this.a.push(44);
+        this.u16(left);
+        this.u16(top);
+        this.u16(width);
+        this.u16(height);
+        this.a.push(descPacked & 255);
+        for (int i = 0; i < palette.length; i++) { this.a.push(palette[i]); }
+        this.a.push(minCode & 255);
+        this.a.push(lzw.length);
+        for (int i = 0; i < lzw.length; i++) { this.a.push(lzw[i]); }
+        this.a.push(0);
+    }
+
+    void appExt(byte[] header, byte[] payload) {
+        this.a.push(33);
+        this.a.push(255);
+        this.a.push(11);
+        int count = 0;
+        while (count < 11) {
+            if (count < header.length) { this.a.push(header[count]); } else { this.a.push(32); }
+            count++;
+        }
+        int pos = 0;
+        while (pos < payload.length) {
+            int chunk = payload.length - pos;
+            if (chunk > 255) { chunk = 255; }
+            this.a.push(chunk);
+            for (int i = 0; i < chunk; i++) { this.a.push(payload[pos + i]); }
+            pos = pos + chunk;
+        }
+        this.a.push(0);
+    }
+
+    byte[] bytes() {
+        byte[] out = new byte[this.a.length];
+        for (int i = 0; i < this.a.length; i++) { out[i] = this.a[i]; }
+        return out;
+    }
+}
+
+byte[] tHeaderLsd(int width, int height, int lsdPacked, byte[] palette) {
+    TBuf buf = new TBuf();
+    buf.str("GIF89a");
+    buf.u16(width);
+    buf.u16(height);
+    buf.p(lsdPacked & 255);
+    buf.p(0);
+    buf.p(0);
+    for (int i = 0; i < palette.length; i++) { buf.p(palette[i]); }
+    return buf.bytes();
+}
+
+byte[] tCat(byte[] a, byte[] b) {
+    byte[] out = new byte[a.length + b.length];
+    for (int i = 0; i < a.length; i++) { out[i] = a[i]; }
+    for (int i = 0; i < b.length; i++) { out[a.length + i] = b[i]; }
+    return out;
+}
+
+byte[] tMixedFixture(int gcePacked) {
+    byte[] gct = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    byte[] lct = [0, 0, 0, 255, 255, 0];
+    byte[] z4 = [132, 81];
+    byte[] seq = [68, 52, 5];
+    TBuf buf = new TBuf();
+    buf.str("GIF89a");
+    buf.u16(2);
+    buf.u16(2);
+    buf.p(241);
+    buf.p(0);
+    buf.p(0);
+    for (int i = 0; i < gct.length; i++) { buf.p(gct[i]); }
+    buf.p(33);
+    buf.p(249);
+    buf.p(4);
+    buf.p(gcePacked & 255);
+    buf.u16(5);
+    buf.p(0);
+    buf.p(0);
+    buf.image(0, 0, 2, 2, 128, lct, 2, z4);
+    buf.image(0, 0, 2, 2, 0, new byte[0], 2, seq);
+    buf.p(59);
+    return buf.bytes();
+}
+
+byte[] tExtensionsFixture() {
+    byte[] gct = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    byte[] seq = [68, 52, 5];
+    TBuf buf = new TBuf();
+    buf.str("GIF89a");
+    buf.u16(2);
+    buf.u16(2);
+    buf.p(241);
+    buf.p(0);
+    buf.p(0);
+    for (int i = 0; i < gct.length; i++) { buf.p(gct[i]); }
+    buf.p(33);
+    buf.p(254);
+    buf.p(9);
+    buf.str("hello gif");
+    buf.p(0);
+    buf.p(33);
+    buf.p(99);
+    buf.p(3);
+    buf.p(170);
+    buf.p(187);
+    buf.p(204);
+    buf.p(0);
+    buf.p(33);
+    buf.p(255);
+    buf.p(11);
+    buf.str("UNKNOWNX");
+    buf.str("1.0");
+    buf.p(2);
+    buf.p(222);
+    buf.p(173);
+    buf.p(0);
+    buf.p(33);
+    buf.p(255);
+    buf.p(11);
+    buf.str("NETSCAPE");
+    buf.str("2.0");
+    buf.p(3);
+    buf.p(1);
+    buf.u16(7);
+    buf.p(0);
+    buf.p(33);
+    buf.p(1);
+    buf.p(12);
+    buf.u16(0);
+    buf.u16(0);
+    buf.u16(16);
+    buf.u16(8);
+    buf.p(8);
+    buf.p(8);
+    buf.p(1);
+    buf.p(0);
+    buf.p(2);
+    buf.p(72);
+    buf.p(73);
+    buf.p(0);
+    buf.p(33);
+    buf.p(249);
+    buf.p(4);
+    buf.p(7);
+    buf.u16(37);
+    buf.p(2);
+    buf.p(0);
+    buf.image(0, 0, 2, 2, 0, new byte[0], 2, seq);
+    buf.p(59);
+    return buf.bytes();
+}
+
+byte[] tStrBytes(string text) {
+    byte[] out = new byte[text.length];
+    for (int i = 0; i < text.length; i++) { out[i] = int(text[i]) & 255; }
+    return out;
+}
+
+byte[] tAppHdr(string id, string auth) {
+    byte[] out = new byte[11];
+    for (int i = 0; i < 11; i++) { out[i] = 32; }
+    for (int i = 0; i < 8; i++) {
+        if (i < id.length) { out[i] = int(id[i]) & 255; }
+    }
+    for (int i = 0; i < 3; i++) {
+        if (i < auth.length) { out[8 + i] = int(auth[i]) & 255; }
+    }
+    return out;
+}
+
+byte[] tXmpPayload() { return tStrBytes("<x:xmpmeta><rdf:Description>hello</rdf:Description></x:xmpmeta>"); }
+
+byte[] tAnimPayload() {
+    byte[] out = [1, 2, 0, 255, 17];
+    return out;
+}
+
+byte[] tUnknownPayload() {
+    byte[] out = [222, 173, 0, 99];
+    return out;
+}
+
+int tCountAppAll(byte[] data) {
+    int count = 0;
+    if (data.length < 13) { return 0; }
+    int pos = 13;
+    int packed = data[10];
+    if ((packed & 128) != 0) {
+        int size = 1 << ((packed & 7) + 1);
+        pos = pos + size * 3;
+    }
+    bool done = false;
+    while (done == false) {
+        if (pos >= data.length) { break; }
+        int block = data[pos];
+        pos++;
+        if (block == 59) {
+            done = true;
+        } else {
+            if (block == 44) {
+                if (pos + 9 > data.length) { break; }
+                int fpacked = data[pos + 8];
+                pos = pos + 9;
+                if ((fpacked & 128) != 0) {
+                    int lsize = 1 << ((fpacked & 7) + 1);
+                    pos = pos + lsize * 3;
+                }
+                if (pos >= data.length) { break; }
+                pos++;
+                bool subDone = false;
+                while (subDone == false) {
+                    if (pos >= data.length) { break; }
+                    int sz = data[pos];
+                    pos++;
+                    if (sz == 0) { subDone = true; } else { pos = pos + sz; }
+                }
+            } else {
+                if (block == 33) {
+                    if (pos >= data.length) { break; }
+                    int label = data[pos];
+                    pos++;
+                    if (label == 249) {
+                        if (pos >= data.length) { break; }
+                        pos++;
+                        pos = pos + 5;
+                    } else {
+                        if (label == 1) {
+                            if (pos >= data.length) { break; }
+                            pos++;
+                            pos = pos + 12;
+                            bool textDone = false;
+                            while (textDone == false) {
+                                if (pos >= data.length) { break; }
+                                int sz2 = data[pos];
+                                pos++;
+                                if (sz2 == 0) { textDone = true; } else { pos = pos + sz2; }
+                            }
+                        } else {
+                            if (label == 255) {
+                                count++;
+                                if (pos >= data.length) { break; }
+                                int ssz0 = data[pos];
+                                pos++;
+                                pos = pos + ssz0;
+                                bool appDone = false;
+                                while (appDone == false) {
+                                    if (pos >= data.length) { break; }
+                                    int sz3 = data[pos];
+                                    pos++;
+                                    if (sz3 == 0) { appDone = true; } else { pos = pos + sz3; }
+                                }
+                            } else {
+                                bool skipDone = false;
+                                while (skipDone == false) {
+                                    if (pos >= data.length) { break; }
+                                    int sz4 = data[pos];
+                                    pos++;
+                                    if (sz4 == 0) { skipDone = true; } else { pos = pos + sz4; }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    return count;
+}
+
+byte[] tAppFixture() {
+    byte[] gct = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    byte[] seq = [68, 52, 5];
+    TBuf buf = new TBuf();
+    buf.str("GIF89a");
+    buf.u16(2);
+    buf.u16(2);
+    buf.p(241);
+    buf.p(0);
+    buf.p(0);
+    for (int i = 0; i < gct.length; i++) { buf.p(gct[i]); }
+    buf.appExt(tAppHdr("XMP Data", "XMP"), tXmpPayload());
+    buf.appExt(tAppHdr("ANIMEXTS", "1.0"), tAnimPayload());
+    buf.appExt(tAppHdr("UNKNOWNX", "1.0"), tUnknownPayload());
+    byte[] empty = new byte[0];
+    buf.appExt(tAppHdr("EMPTYAPP", "1.0"), empty);
+    byte[] nsPayload = [1, 7, 0];
+    buf.appExt(tStrBytes("NETSCAPE2.0"), nsPayload);
+    buf.image(0, 0, 2, 2, 0, new byte[0], 2, seq);
+    buf.p(59);
+    return buf.bytes();
+}
+
+void tAppExtSuite() {
+    GifImage dec1 = gifDecodeBytes(tAppFixture());
+    tOk(dec1.valid(), "app fixture valid error=" + dec1.error());
+    tEq(dec1.appExtensionCount(), 5, "app fixture count");
+    tEq(dec1.loopCount(), 7, "app fixture loop");
+    tStr(dec1.appExtensionId(0), "XMP Data", "app XMP id");
+    tStr(dec1.appExtensionId(1), "ANIMEXTS", "app ANIMEXTS id");
+    tStr(dec1.appExtensionId(2), "UNKNOWNX", "app UNKNOWN id");
+    tStr(dec1.appExtensionId(3), "EMPTYAPP", "app EMPTY id");
+    tStr(dec1.appExtensionId(4), "NETSCAPE", "app NETSCAPE id");
+    tBytesOk(dec1.appExtensionHeader(0), tAppHdr("XMP Data", "XMP"), "app XMP header dec");
+    tBytesOk(dec1.appExtensionData(0), tXmpPayload(), "app XMP payload dec");
+    tBytesOk(dec1.appExtensionHeader(1), tAppHdr("ANIMEXTS", "1.0"), "app ANIMEXTS header dec");
+    tBytesOk(dec1.appExtensionData(1), tAnimPayload(), "app ANIMEXTS payload dec");
+    tBytesOk(dec1.appExtensionHeader(2), tAppHdr("UNKNOWNX", "1.0"), "app UNKNOWN header dec");
+    tBytesOk(dec1.appExtensionData(2), tUnknownPayload(), "app UNKNOWN payload dec");
+    byte[] emptyPay = new byte[0];
+    tEq(dec1.appExtensionData(3).length, 0, "app EMPTY payload empty");
+    tBytesOk(dec1.appExtensionData(3), emptyPay, "app EMPTY payload dec");
+    byte[] enc2 = gifEncode(dec1);
+    tOk(enc2.length > 0, "app re-encode nonempty");
+    string ver = "";
+    ver = ver + char(enc2[3]);
+    ver = ver + char(enc2[4]);
+    ver = ver + char(enc2[5]);
+    tStr(ver, "89a", "app re-encode version");
+    tEq(enc2[enc2.length - 1], 59, "app re-encode trailer");
+    tEq(tCountAppAll(enc2), 5, "app re-encode block count");
+    GifImage dec2 = gifDecodeBytes(enc2);
+    tOk(dec2.valid(), "app re-encode valid error=" + dec2.error());
+    tEq(dec2.appExtensionCount(), 5, "app dec2 count");
+    tEq(dec2.loopCount(), 7, "app dec2 loop");
+    for (int i = 0; i < 5; i++) {
+        tBytesOk(dec2.appExtensionHeader(i), dec1.appExtensionHeader(i), "app header rt " + i);
+        tBytesOk(dec2.appExtensionData(i), dec1.appExtensionData(i), "app payload rt " + i);
+        tStr(dec2.appExtensionId(i), dec1.appExtensionId(i), "app id rt " + i);
+        tStr(dec2.appExtensionAuth(i), dec1.appExtensionAuth(i), "app auth rt " + i);
+    }
+    tBytesOk(dec2.appExtensionData(0), tXmpPayload(), "app XMP payload rt");
+    tBytesOk(dec2.appExtensionData(1), tAnimPayload(), "app ANIMEXTS payload rt");
+    tBytesOk(dec2.appExtensionData(2), tUnknownPayload(), "app UNKNOWN payload rt");
+    byte[] enc3 = gifEncode(dec2);
+    tOk(enc3.length > 0, "app double encode nonempty");
+    tEq(tCountAppAll(enc3), 5, "app double block count");
+    GifImage dec3 = gifDecodeBytes(enc3);
+    tOk(dec3.valid(), "app double valid");
+    tEq(dec3.appExtensionCount(), 5, "app dec3 count");
+    tEq(dec3.loopCount(), 7, "app dec3 loop");
+    for (int i = 0; i < 5; i++) {
+        tBytesOk(dec3.appExtensionHeader(i), dec2.appExtensionHeader(i), "app header rt2 " + i);
+        tBytesOk(dec3.appExtensionData(i), dec2.appExtensionData(i), "app payload rt2 " + i);
+    }
+    string longXml = "<x:xmpmeta>";
+    for (int i = 0; i < 300; i++) { longXml = longXml + "x"; }
+    longXml = longXml + "</x:xmpmeta>";
+    byte[] longPayload = tStrBytes(longXml);
+    tOk(longPayload.length > 255, "app long payload over 255");
+    byte[] longGct = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    byte[] longSeq = [68, 52, 5];
+    TBuf longBuf = new TBuf();
+    longBuf.str("GIF89a");
+    longBuf.u16(2);
+    longBuf.u16(2);
+    longBuf.p(241);
+    longBuf.p(0);
+    longBuf.p(0);
+    for (int i = 0; i < longGct.length; i++) { longBuf.p(longGct[i]); }
+    longBuf.appExt(tAppHdr("XMP Data", "XMP"), longPayload);
+    longBuf.image(0, 0, 2, 2, 0, new byte[0], 2, longSeq);
+    longBuf.p(59);
+    GifImage longDec1 = gifDecodeBytes(longBuf.bytes());
+    tOk(longDec1.valid(), "app long valid error=" + longDec1.error());
+    tEq(longDec1.appExtensionCount(), 1, "app long count");
+    tBytesOk(longDec1.appExtensionData(0), longPayload, "app long payload dec");
+    byte[] longEnc = gifEncode(longDec1);
+    tOk(longEnc.length > 0, "app long encode nonempty");
+    tEq(tCountAppAll(longEnc), 1, "app long block count");
+    GifImage longDec2 = gifDecodeBytes(longEnc);
+    tOk(longDec2.valid(), "app long re-decode valid");
+    tEq(longDec2.appExtensionCount(), 1, "app long dec2 count");
+    tBytesOk(longDec2.appExtensionHeader(0), tAppHdr("XMP Data", "XMP"), "app long header rt");
+    tBytesOk(longDec2.appExtensionData(0), longPayload, "app long payload rt");
+    GifImage plain = new GifImage(4, 4);
+    byte[] plainRgba = tMakeRgba(4, 4, 0);
+    plain.addFrame(gifNewFrame(4, 4, plainRgba));
+    byte[] plainEnc = gifEncode(plain);
+    tOk(plainEnc.length > 0, "app plain encode nonempty");
+    tEq(tCountAppAll(plainEnc), 0, "app plain zero blocks");
+    string plainVer = "";
+    plainVer = plainVer + char(plainEnc[3]);
+    plainVer = plainVer + char(plainEnc[4]);
+    plainVer = plainVer + char(plainEnc[5]);
+    tStr(plainVer, "87a", "app plain version");
+    GifImage plainDec = gifDecodeBytes(plainEnc);
+    tOk(plainDec.valid(), "app plain valid");
+    tEq(plainDec.appExtensionCount(), 0, "app plain dec zero");
+    byte[] plainRe = gifEncode(plainDec);
+    tEq(tCountAppAll(plainRe), 0, "app plain re-encode zero");
+    GifImage apiImg = new GifImage(4, 4);
+    apiImg.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+    apiImg.addAppExtension("MYAPPEXT", "1.0", "hello-app");
+    byte[] apiEnc = gifEncode(apiImg);
+    tOk(apiEnc.length > 0, "app api encode nonempty");
+    tEq(tCountAppAll(apiEnc), 1, "app api block count");
+    GifImage apiDec = gifDecodeBytes(apiEnc);
+    tOk(apiDec.valid(), "app api valid error=" + apiDec.error());
+    tEq(apiDec.appExtensionCount(), 1, "app api dec count");
+    tStr(apiDec.appExtensionId(0), "MYAPPEXT", "app api id");
+    tBytesOk(apiDec.appExtensionData(0), tStrBytes("hello-app"), "app api payload");
+    printline("giftest: ok app extension roundtrip");
+}
+
+int tHdrEnd(byte[] data) {
+    if (data.length < 13) { return 0 - 1; }
+    int pos = 13;
+    int packed = data[10];
+    if ((packed & 128) != 0) {
+        int size = 1 << ((packed & 7) + 1);
+        pos = pos + size * 3;
+    }
+    return pos;
+}
+
+void tAppExtExtra() {
+    GifImage dec1 = gifDecodeBytes(tAppFixture());
+    byte[] enc2 = gifEncode(dec1);
+    int he = tHdrEnd(enc2);
+    tOk(he > 0, "app pos header end");
+    tEq(enc2[he], 33, "app first block intro");
+    tEq(enc2[he + 1], 255, "app first block label");
+    GifImage optDec = gifDecodeBytes(gifEncode(dec1, true));
+    tOk(optDec.valid(), "app opt valid");
+    tEq(optDec.appExtensionCount(), 5, "app opt count");
+    tEq(optDec.loopCount(), 7, "app opt loop");
+    GifImage optBytes = gifDecodeBytes(gifEncode(dec1, true));
+    tBytesOk(optBytes.appExtensionData(0), tXmpPayload(), "app opt xmp payload");
+    GifImage dithDec = gifDecodeBytes(gifEncodeDither(dec1, false, 1));
+    tOk(dithDec.valid(), "app dither valid");
+    tEq(dithDec.appExtensionCount(), 5, "app dither count");
+    byte[] gct = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    byte[] seq = [68, 52, 5];
+    byte[] ns1 = [1, 3, 0];
+    byte[] ns2 = [1, 5, 0];
+    TBuf buf = new TBuf();
+    buf.str("GIF89a");
+    buf.u16(2);
+    buf.u16(2);
+    buf.p(241);
+    buf.p(0);
+    buf.p(0);
+    for (int i = 0; i < gct.length; i++) { buf.p(gct[i]); }
+    buf.appExt(tStrBytes("NETSCAPE2.0"), ns1);
+    buf.appExt(tStrBytes("NETSCAPE2.0"), ns2);
+    buf.image(0, 0, 2, 2, 0, new byte[0], 2, seq);
+    buf.p(59);
+    GifImage dupDec = gifDecodeBytes(buf.bytes());
+    tOk(dupDec.valid(), "app dup valid error=" + dupDec.error());
+    tEq(dupDec.loopCount(), 3, "app dup first loop wins");
+    tEq(dupDec.appExtensionCount(), 2, "app dup dec count");
+    byte[] dupEnc = gifEncode(dupDec);
+    tOk(dupEnc.length > 0, "app dup encode nonempty");
+    tEq(tCountAppAll(dupEnc), 1, "app dup single netscape");
+    GifImage dupRe = gifDecodeBytes(dupEnc);
+    tEq(dupRe.loopCount(), 3, "app dup loop kept");
+    tEq(dupRe.appExtensionCount(), 1, "app dup re count");
+    tBytesOk(dupRe.appExtensionData(0), ns1, "app dup payload canonical");
+    GifImage man = new GifImage(4, 4);
+    man.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+    man.setLoopCount(9);
+    man.addAppExtension("NETSCAPE", "2.0", "garbage!");
+    byte[] manEnc = gifEncode(man);
+    tOk(manEnc.length > 0, "app manual encode nonempty");
+    tEq(tCountAppAll(manEnc), 1, "app manual single netscape");
+    GifImage manDec = gifDecodeBytes(manEnc);
+    tOk(manDec.valid(), "app manual valid error=" + manDec.error());
+    tEq(manDec.loopCount(), 9, "app manual loop");
+    byte[] want = [1, 9, 0];
+    tBytesOk(manDec.appExtensionData(0), want, "app manual payload canonical");
+    printline("giftest: ok app extension extra");
+}
+
+void tDrawRect(byte[] canvas, int cw, int left, int top, int width, int height, int r, int g, int b, int a, bool skipFirst) {
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            if (skipFirst && x == 0 && y == 0) { continue; }
+            int at = ((top + y) * cw + left + x) * 4;
+            canvas[at] = r;
+            canvas[at + 1] = g;
+            canvas[at + 2] = b;
+            canvas[at + 3] = a;
+        }
+    }
+}
+
+byte[] tCopy(byte[] data) {
+    byte[] out = new byte[data.length];
+    for (int i = 0; i < data.length; i++) { out[i] = data[i]; }
+    return out;
+}
+
+int tFindPlain(byte[] data) {
+    if (data.length < 13) { return 0 - 1; }
+    int pos = 13;
+    int packed = data[10];
+    if ((packed & 128) != 0) {
+        int size = 1 << ((packed & 7) + 1);
+        pos = pos + size * 3;
+    }
+    while (pos < data.length) {
+        int blockPos = pos;
+        int block = data[pos];
+        pos++;
+        if (block == 59) { break; }
+        if (block == 44) {
+            if (pos + 9 > data.length) { return 0 - 1; }
+            int fpacked = data[pos + 8];
+            pos = pos + 9;
+            if ((fpacked & 128) != 0) {
+                int size = 1 << ((fpacked & 7) + 1);
+                pos = pos + size * 3;
+            }
+            if (pos >= data.length) { return 0 - 1; }
+            pos++;
+            bool done = false;
+            while (done == false) {
+                if (pos >= data.length) { return 0 - 1; }
+                int sz = data[pos];
+                pos++;
+                if (sz == 0) { done = true; } else { pos = pos + sz; }
+            }
+        } else {
+            if (block == 33) {
+                if (pos >= data.length) { return 0 - 1; }
+                int label = data[pos];
+                pos++;
+                if (label == 249) {
+                    if (pos >= data.length) { return 0 - 1; }
+                    pos++;
+                    pos = pos + 5;
+                } else {
+                    if (label == 1) {
+                        return blockPos;
+                    } else {
+                        if (label == 255) {
+                            if (pos >= data.length) { return 0 - 1; }
+                            int sz = data[pos];
+                            pos++;
+                            pos = pos + sz;
+                            bool done = false;
+                            while (done == false) {
+                                if (pos >= data.length) { return 0 - 1; }
+                                int ssz = data[pos];
+                                pos++;
+                                if (ssz == 0) { done = true; } else { pos = pos + ssz; }
+                            }
+                        } else {
+                            bool done = false;
+                            while (done == false) {
+                                if (pos >= data.length) { return 0 - 1; }
+                                int ssz = data[pos];
+                                pos++;
+                                if (ssz == 0) { done = true; } else { pos = pos + ssz; }
+                            }
+                        }
+                    }
+                }
+            } else {
+                return 0 - 1;
+            }
+        }
+    }
+    return 0 - 1;
+}
+
+void tPlainBasic() {
+    GifImage plainSrc = new GifImage(16, 16);
+    byte[] plainRgba = tMakeRgba(16, 16, 0);
+    plainSrc.addFrame(gifNewFrame(16, 16, plainRgba));
+    plainSrc.setPlainText("HELLO", 1, 2, 80, 16, 8, 8, 1, 0);
+    byte[] plainEnc = gifEncode(plainSrc);
+    tOk(plainEnc.length > 0, "plain encode nonempty");
+    string plainVer = "";
+    plainVer = plainVer + char(plainEnc[3]);
+    plainVer = plainVer + char(plainEnc[4]);
+    plainVer = plainVer + char(plainEnc[5]);
+    tStr(plainVer, "89a", "plain version 89a");
+    tEq(plainEnc[plainEnc.length - 1], 59, "plain trailer");
+    tOk(tFindPlain(plainEnc) >= 0, "plain block present");
+    int plainPos = tFindPlain(plainEnc);
+    tEq(plainEnc[plainPos + 3], 1, "plain grid left lo");
+    tEq(plainEnc[plainPos + 4], 0, "plain grid left hi");
+    tEq(plainEnc[plainPos + 5], 2, "plain grid top lo");
+    tEq(plainEnc[plainPos + 6], 0, "plain grid top hi");
+    tEq(plainEnc[plainPos + 7], 80, "plain grid width lo");
+    tEq(plainEnc[plainPos + 8], 0, "plain grid width hi");
+    tEq(plainEnc[plainPos + 9], 16, "plain grid height lo");
+    tEq(plainEnc[plainPos + 10], 0, "plain grid height hi");
+    tEq(plainEnc[plainPos + 11], 8, "plain cell width");
+    tEq(plainEnc[plainPos + 12], 8, "plain cell height");
+    tEq(plainEnc[plainPos + 13], 1, "plain fg");
+    tEq(plainEnc[plainPos + 14], 0, "plain bg");
+    GifImage plainDec = gifDecodeBytes(plainEnc);
+    tOk(plainDec.valid(), "plain decode valid error=" + plainDec.error());
+    tStr(plainDec.version(), "89a", "plain decode version");
+    tOk(plainDec.hasPlainText(), "plain has text");
+    tStr(plainDec.plainText(), "HELLO", "plain text");
+    tEq(plainDec.plainTextLeft(), 1, "plain left");
+    tEq(plainDec.plainTextTop(), 2, "plain top");
+    tEq(plainDec.plainTextWidth(), 80, "plain width");
+    tEq(plainDec.plainTextHeight(), 16, "plain height");
+    tEq(plainDec.plainTextCellWidth(), 8, "plain cell width");
+    tEq(plainDec.plainTextCellHeight(), 8, "plain cell height");
+    tEq(plainDec.plainTextForeground(), 1, "plain fg");
+    tEq(plainDec.plainTextBackground(), 0, "plain bg");
+    tOk(plainDec.hasGlobalPalette(), "plain GCT present");
+    tBytesOk(plainDec.compositedRgba(0), plainRgba, "plain pixels unchanged");
+    GifImage plainNoText = new GifImage(16, 16);
+    plainNoText.addFrame(gifNewFrame(16, 16, plainRgba));
+    GifImage plainNoDec = gifDecodeBytes(gifEncode(plainNoText));
+    tOk(plainNoDec.hasPlainText() == false, "plain absent without set");
+    tStr(plainNoDec.version(), "87a", "no plain version 87a");
+    printline("giftest: ok plain text roundtrip");
+}
+
+void tPlainGct() {
+    GifImage plainGct = new GifImage(4, 4);
+    byte[] cRed2 = new byte[64];
+    byte[] cBlue2 = new byte[64];
+    for (int i = 0; i < 16; i++) {
+        cRed2[i * 4] = 255;
+        cRed2[i * 4 + 3] = 255;
+        cBlue2[i * 4 + 2] = 255;
+        cBlue2[i * 4 + 3] = 255;
+    }
+    plainGct.addFrame(gifNewFrame(4, 4, cRed2));
+    plainGct.addFrame(gifNewFrame(4, 4, cBlue2));
+    plainGct.setPlainText("GCT", 0, 0, 24, 8, 8, 8, 1, 0);
+    GifImage plainGctDec = gifDecodeBytes(gifEncode(plainGct));
+    tOk(plainGctDec.valid(), "plain GCT valid");
+    tOk(plainGctDec.hasGlobalPalette(), "plain LCT GCT present");
+    tStr(plainGctDec.plainText(), "GCT", "plain LCT text");
+    tEq(plainGctDec.frameCount(), 2, "plain LCT frames");
+    printline("giftest: ok plain text GCT");
+}
+
+void tPlainLong() {
+    byte[] plainRgba = tMakeRgba(16, 16, 0);
+    string longText = "";
+    for (int i = 0; i < 300; i++) { longText = longText + "A"; }
+    GifImage longSrc = new GifImage(16, 16);
+    longSrc.addFrame(gifNewFrame(16, 16, plainRgba));
+    longSrc.setPlainText(longText, 0, 0, 300, 1, 1, 1, 1, 0);
+    byte[] longEnc = gifEncode(longSrc);
+    GifImage longDec = gifDecodeBytes(longEnc);
+    tOk(longDec.valid(), "plain long valid");
+    tEq(longDec.plainText().length, 300, "plain long length");
+    tStr(longDec.plainText(), longText, "plain long text");
+    int longPos = tFindPlain(longEnc);
+    tOk(longPos >= 0, "plain long block present");
+    tEq(longEnc[longPos + 15], 255, "plain long first subblock 255");
+    tEq(longEnc[longPos + 271], 45, "plain long second subblock 45");
+    printline("giftest: ok plain text long");
+}
+
+void tPlainTrunc() {
+    byte[] plainRgba = tMakeRgba(16, 16, 0);
+    GifImage truncSrc = new GifImage(16, 16);
+    truncSrc.addFrame(gifNewFrame(16, 16, plainRgba));
+    truncSrc.setPlainText("ABCDEFGHIJ", 0, 0, 16, 8, 8, 8, 1, 0);
+    GifImage truncDec = gifDecodeBytes(gifEncode(truncSrc));
+    tOk(truncDec.valid(), "plain trunc valid");
+    tStr(truncDec.plainText(), "AB", "plain trunc text");
+    tEq(truncDec.plainText().length, 2, "plain trunc length");
+    printline("giftest: ok plain text trunc");
+    GifImage trunc2Src = new GifImage(16, 16);
+    trunc2Src.addFrame(gifNewFrame(16, 16, plainRgba));
+    trunc2Src.setPlainText("WXYZ", 0, 0, 20, 16, 8, 8, 1, 0);
+    GifImage trunc2Dec = gifDecodeBytes(gifEncode(trunc2Src));
+    tOk(trunc2Dec.valid(), "plain trunc2 valid");
+    tStr(trunc2Dec.plainText(), "WXYZ", "plain trunc2 text");
+    tEq(trunc2Dec.plainText().length, 4, "plain trunc2 length");
+    printline("giftest: ok plain text trunc2");
+}
+
+byte[] tSpriteFrame(int w, int h, int bgR, int bgG, int bgB, int sprR, int sprG, int sprB, int sx, int sy, int sw, int sh) {
+    byte[] rgba = new byte[w * h * 4];
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            int at = (y * w + x) * 4;
+            rgba[at] = bgR;
+            rgba[at + 1] = bgG;
+            rgba[at + 2] = bgB;
+            rgba[at + 3] = 255;
+        }
+    }
+    for (int y = 0; y < sh; y++) {
+        for (int x = 0; x < sw; x++) {
+            int at = ((sy + y) * w + sx + x) * 4;
+            rgba[at] = sprR;
+            rgba[at + 1] = sprG;
+            rgba[at + 2] = sprB;
+            rgba[at + 3] = 255;
+        }
+    }
+    return rgba;
+}
+
+byte[] tTransSprite(int w, int h, int sprR, int sprG, int sprB, int sx, int sy, int sw, int sh, bool hole) {
+    byte[] rgba = new byte[w * h * 4];
+    for (int y = 0; y < sh; y++) {
+        for (int x = 0; x < sw; x++) {
+            if (hole && x == 1 && y == 1) { continue; }
+            int at = ((sy + y) * w + sx + x) * 4;
+            rgba[at] = sprR;
+            rgba[at + 1] = sprG;
+            rgba[at + 2] = sprB;
+            rgba[at + 3] = 255;
+        }
+    }
+    return rgba;
+}
+
+byte[] tSolidFrame(int w, int h, int r, int g, int b) {
+    byte[] rgba = new byte[w * h * 4];
+    for (int i = 0; i < w * h; i++) {
+        rgba[i * 4] = r;
+        rgba[i * 4 + 1] = g;
+        rgba[i * 4 + 2] = b;
+        rgba[i * 4 + 3] = 255;
+    }
+    return rgba;
+}
+
+void tOptCompare(GifImage src, string tag, bool smaller) {
+    byte[] plain = gifEncode(src);
+    byte[] opt = gifEncode(src, true);
+    tOk(plain.length > 0, tag + " plain nonempty");
+    tOk(opt.length > 0, tag + " opt nonempty");
+    tEq(opt[opt.length - 1], 59, tag + " opt trailer");
+    string ov = "";
+    ov = ov + char(opt[3]);
+    ov = ov + char(opt[4]);
+    ov = ov + char(opt[5]);
+    tStr(ov, "89a", tag + " opt version");
+    GifImage decPlain = gifDecodeBytes(plain);
+    GifImage decOpt = gifDecodeBytes(opt);
+    tOk(decPlain.valid(), tag + " plain valid");
+    tOk(decOpt.valid(), tag + " opt valid error=" + decOpt.error());
+    tEq(decOpt.frameCount(), decPlain.frameCount(), tag + " frame count");
+    tEq(decOpt.loopCount(), decPlain.loopCount(), tag + " loop count");
+    tEq(decOpt.width(), decPlain.width(), tag + " width");
+    tEq(decOpt.height(), decPlain.height(), tag + " height");
+    for (int i = 0; i < decPlain.frameCount(); i++) {
+        tBytesOk(decOpt.compositedRgba(i), decPlain.compositedRgba(i), tag + " composited frame " + i);
+        tEq(decOpt.frame(i).delay(), decPlain.frame(i).delay(), tag + " delay frame " + i);
+    }
+    if (smaller) {
+        tOk(opt.length < plain.length, tag + " opt smaller plain=" + plain.length + " opt=" + opt.length);
+    }
+    printline("giftest: ok opt " + tag + " plain=" + plain.length + " opt=" + opt.length);
+}
+
+void tOptimise() {
+    GifImage moving = new GifImage(16, 16);
+    moving.setLoopCount(0);
+    GifFrame m0 = gifNewFrame(16, 16, tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 0, 0, 4, 4));
+    m0.setDelay(10);
+    m0.setDisposal(1);
+    moving.addFrame(m0);
+    GifFrame m1 = gifNewFrame(16, 16, tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 4, 0, 4, 4));
+    m1.setDelay(20);
+    m1.setDisposal(1);
+    moving.addFrame(m1);
+    GifFrame m2 = gifNewFrame(16, 16, tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 8, 0, 4, 4));
+    m2.setDelay(30);
+    m2.setDisposal(1);
+    moving.addFrame(m2);
+    tOptCompare(moving, "moving sprite", true);
+    GifImage movingOpt = gifDecodeBytes(gifEncode(moving, true));
+    tEq(movingOpt.frame(0).left(), 0, "moving f0 left");
+    tEq(movingOpt.frame(0).top(), 0, "moving f0 top");
+    tEq(movingOpt.frame(0).width(), 16, "moving f0 width");
+    tEq(movingOpt.frame(0).height(), 16, "moving f0 height");
+    tEq(movingOpt.frame(0).disposal(), 1, "moving f0 disposal");
+    tEq(movingOpt.frame(1).left(), 0, "moving f1 left");
+    tEq(movingOpt.frame(1).top(), 0, "moving f1 top");
+    tEq(movingOpt.frame(1).width(), 8, "moving f1 width");
+    tEq(movingOpt.frame(1).height(), 4, "moving f1 height");
+    tEq(movingOpt.frame(1).disposal(), 1, "moving f1 disposal");
+    tEq(movingOpt.frame(2).left(), 4, "moving f2 left");
+    tEq(movingOpt.frame(2).width(), 8, "moving f2 width");
+    tEq(movingOpt.frame(2).disposal(), 1, "moving f2 disposal");
+    tEq(movingOpt.loopCount(), 0, "moving loop");
+
+    GifImage full = new GifImage(16, 16);
+    GifFrame u0 = gifNewFrame(16, 16, tSolidFrame(16, 16, 10, 20, 30));
+    u0.setDelay(5);
+    u0.setDisposal(1);
+    full.addFrame(u0);
+    GifFrame u1 = gifNewFrame(16, 16, tSolidFrame(16, 16, 200, 210, 220));
+    u1.setDelay(7);
+    u1.setDisposal(1);
+    full.addFrame(u1);
+    tOptCompare(full, "full change", false);
+    GifImage fullOpt = gifDecodeBytes(gifEncode(full, true));
+    tEq(fullOpt.frame(1).left(), 0, "full f1 left");
+    tEq(fullOpt.frame(1).width(), 16, "full f1 width");
+    tEq(fullOpt.frame(1).height(), 16, "full f1 height");
+    tEq(fullOpt.frame(1).disposal(), 1, "full f1 disposal");
+
+    GifImage same = new GifImage(16, 16);
+    byte[] sameRgba = tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 0, 0, 4, 4);
+    GifFrame s0 = gifNewFrame(16, 16, sameRgba);
+    s0.setDelay(10);
+    s0.setDisposal(1);
+    same.addFrame(s0);
+    GifFrame s1 = gifNewFrame(16, 16, sameRgba);
+    s1.setDelay(33);
+    s1.setDisposal(1);
+    same.addFrame(s1);
+    GifFrame s2 = gifNewFrame(16, 16, tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 8, 0, 4, 4));
+    s2.setDelay(20);
+    s2.setDisposal(1);
+    same.addFrame(s2);
+    tOptCompare(same, "unchanged frame", true);
+    GifImage sameOpt = gifDecodeBytes(gifEncode(same, true));
+    tEq(sameOpt.frameCount(), 3, "unchanged frame count kept");
+    tEq(sameOpt.frame(1).width(), 1, "unchanged f1 width 1x1");
+    tEq(sameOpt.frame(1).height(), 1, "unchanged f1 height 1x1");
+    tEq(sameOpt.frame(1).delay(), 33, "unchanged f1 delay");
+    tEq(sameOpt.frame(1).disposal(), 1, "unchanged f1 disposal");
+
+    GifImage transp = new GifImage(8, 8);
+    GifFrame p0 = gifNewFrame(8, 8, tSolidFrame(8, 8, 10, 20, 30));
+    p0.setDelay(10);
+    p0.setDisposal(1);
+    transp.addFrame(p0);
+    GifFrame p1 = gifNewFrame(8, 8, tTransSprite(8, 8, 255, 0, 0, 2, 2, 3, 3, true));
+    p1.setDelay(20);
+    p1.setDisposal(1);
+    transp.addFrame(p1);
+    GifFrame p2 = gifNewFrame(8, 8, tTransSprite(8, 8, 0, 255, 0, 4, 4, 2, 2, false));
+    p2.setDelay(30);
+    p2.setDisposal(1);
+    transp.addFrame(p2);
+    tOptCompare(transp, "transparency partial", true);
+    GifImage transpOpt = gifDecodeBytes(gifEncode(transp, true));
+    tEq(transpOpt.frame(1).left(), 2, "transp f1 left");
+    tEq(transpOpt.frame(1).top(), 2, "transp f1 top");
+    tEq(transpOpt.frame(1).width(), 3, "transp f1 width");
+    tEq(transpOpt.frame(1).height(), 3, "transp f1 height");
+    tEq(transpOpt.frame(1).disposal(), 1, "transp f1 disposal");
+    tOk(transpOpt.frame(1).hasTransparency(), "transp f1 transparency");
+    tEq(transpOpt.frame(2).left(), 4, "transp f2 left");
+    tEq(transpOpt.frame(2).width(), 2, "transp f2 width");
+
+    GifImage disp2 = new GifImage(8, 8);
+    GifFrame d0 = gifNewFrame(8, 8, tSolidFrame(8, 8, 255, 0, 0));
+    d0.setDelay(10);
+    d0.setDisposal(2);
+    disp2.addFrame(d0);
+    GifFrame d1 = gifNewFrame(8, 8, tTransSprite(8, 8, 0, 0, 255, 0, 0, 2, 2, false));
+    d1.setDelay(20);
+    d1.setDisposal(1);
+    disp2.addFrame(d1);
+    tOptCompare(disp2, "disposal2 partial next", true);
+    GifImage disp2Opt = gifDecodeBytes(gifEncode(disp2, true));
+    tEq(disp2Opt.frame(0).disposal(), 2, "disp2 f0 disposal kept");
+    tEq(disp2Opt.frame(1).left(), 0, "disp2 f1 left");
+    tEq(disp2Opt.frame(1).width(), 2, "disp2 f1 width");
+    tEq(disp2Opt.frame(1).disposal(), 1, "disp2 f1 disposal");
+
+    GifImage disp3 = new GifImage(8, 8);
+    GifFrame e0 = gifNewFrame(8, 8, tSolidFrame(8, 8, 10, 20, 30));
+    e0.setDelay(10);
+    e0.setDisposal(1);
+    disp3.addFrame(e0);
+    GifFrame e1 = gifNewFrame(8, 8, tTransSprite(8, 8, 255, 0, 0, 2, 2, 2, 2, false));
+    e1.setDelay(20);
+    e1.setDisposal(3);
+    disp3.addFrame(e1);
+    GifFrame e2 = gifNewFrame(8, 8, tTransSprite(8, 8, 0, 255, 0, 5, 5, 2, 2, false));
+    e2.setDelay(30);
+    e2.setDisposal(1);
+    disp3.addFrame(e2);
+    tOptCompare(disp3, "disposal3 partial next", false);
+    GifImage disp3Opt = gifDecodeBytes(gifEncode(disp3, true));
+    tEq(disp3Opt.frame(1).disposal(), 3, "disp3 f1 disposal kept");
+    tEq(disp3Opt.frame(2).left(), 5, "disp3 f2 left");
+    tEq(disp3Opt.frame(2).width(), 2, "disp3 f2 width");
+
+    GifImage plainOpt = new GifImage(16, 16);
+    plainOpt.addFrame(gifNewFrame(16, 16, tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 0, 0, 4, 4)));
+    GifFrame po1 = gifNewFrame(16, 16, tSpriteFrame(16, 16, 10, 20, 30, 255, 0, 0, 4, 0, 4, 4));
+    po1.setDelay(15);
+    po1.setDisposal(1);
+    plainOpt.addFrame(po1);
+    plainOpt.setPlainText("OPT", 0, 0, 24, 8, 8, 8, 1, 0);
+    tOptCompare(plainOpt, "plain text with opt", true);
+    GifImage plainOptDec = gifDecodeBytes(gifEncode(plainOpt, true));
+    tOk(plainOptDec.hasPlainText(), "plain opt has text");
+    tStr(plainOptDec.plainText(), "OPT", "plain opt text");
+
+    printline("giftest: ok optimisation suite");
+}
+
+byte[] tGradientRgba(int width, int height) {
+    byte[] rgba = new byte[width * height * 4];
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            int at = (y * width + x) * 4;
+            rgba[at] = (x * 255) / width;
+            rgba[at + 1] = (y * 255) / height;
+            rgba[at + 2] = 128;
+            rgba[at + 3] = 255;
+        }
+    }
+    return rgba;
+}
+
+int tBlockErr(byte[] orig, byte[] decoded, int width, int height, int block) {
+    int total = 0;
+    int bx = 0;
+    while (bx < width) {
+        int by = 0;
+        while (by < height) {
+            int bw = block;
+            if (bx + bw > width) { bw = width - bx; }
+            int bh = block;
+            if (by + bh > height) { bh = height - by; }
+            for (int c = 0; c < 3; c++) {
+                int so = 0;
+                int sd = 0;
+                for (int yy = 0; yy < bh; yy++) {
+                    for (int xx = 0; xx < bw; xx++) {
+                        int at = ((by + yy) * width + bx + xx) * 4;
+                        so += orig[at + c];
+                        sd += decoded[at + c];
+                    }
+                }
+                int diff = so - sd;
+                if (diff < 0) { diff = 0 - diff; }
+                total += diff;
+            }
+            by += block;
+        }
+        bx += block;
+    }
+    return total;
+}
+
+int tAbsErr(byte[] orig, byte[] decoded, int width, int height) {
+    int total = 0;
+    for (int i = 0; i < width * height; i++) {
+        for (int c = 0; c < 3; c++) {
+            int diff = orig[i * 4 + c] - decoded[i * 4 + c];
+            if (diff < 0) { diff = 0 - diff; }
+            total += diff;
+        }
+    }
+    return total;
+}
+
+void tDither() {
+    int dw = 48;
+    int dh = 32;
+    byte[] grad = tGradientRgba(dw, dh);
+    GifImage ditherImg = new GifImage(dw, dh);
+    ditherImg.addFrame(gifNewFrame(dw, dh, grad));
+    byte[] off1 = gifEncode(ditherImg);
+    byte[] off2 = gifEncode(ditherImg, false);
+    byte[] off3 = gifEncodeDither(ditherImg, false, 0);
+    tOk(off1.length > 0, "dither off nonempty");
+    tBytesOk(off2, off1, "dither default equals two-arg off");
+    tBytesOk(off3, off1, "dither zero equals default");
+    byte[] on1 = gifEncodeDither(ditherImg, false, 1);
+    byte[] on2 = gifEncodeDither(ditherImg, false, 1);
+    tOk(on1.length > 0, "dither on nonempty");
+    tBytesOk(on2, on1, "dither deterministic");
+    tOk(tBytesEq(on1, off1) == false, "dither on differs from off");
+    GifImage offDec = gifDecodeBytes(off1);
+    GifImage onDec = gifDecodeBytes(on1);
+    tOk(offDec.valid(), "dither off decode valid error=" + offDec.error());
+    tOk(onDec.valid(), "dither on decode valid error=" + onDec.error());
+    tOk(offDec.frame(0).paletteSize() <= 256, "dither off palette le256");
+    tOk(onDec.frame(0).paletteSize() <= 256, "dither on palette le256");
+    tEq(onDec.frame(0).paletteSize(), 256, "dither on palette 256");
+    tEq(onDec.width(), dw, "dither on width");
+    tEq(onDec.height(), dh, "dither on height");
+    int offBlock = tBlockErr(grad, offDec.compositedRgba(0), dw, dh, 8);
+    int onBlock = tBlockErr(grad, onDec.compositedRgba(0), dw, dh, 8);
+    int offAbs = tAbsErr(grad, offDec.compositedRgba(0), dw, dh);
+    int onAbs = tAbsErr(grad, onDec.compositedRgba(0), dw, dh);
+    printline("giftest: dither blockErr off=" + offBlock + " on=" + onBlock + " absErr off=" + offAbs + " on=" + onAbs);
+    tOk(onBlock < offBlock, "dither block error lower");
+    tEq(onDec.frame(0).width(), dw, "dither frame width");
+    GifImage stable = new GifImage(dw, dh);
+    stable.addFrame(gifNewFrame(dw, dh, onDec.compositedRgba(0)));
+    GifImage stableDec = gifDecodeBytes(gifEncodeDither(stable, false, 1));
+    tOk(stableDec.valid(), "dither stable decode valid error=" + stableDec.error());
+    tBytesOk(stableDec.compositedRgba(0), onDec.compositedRgba(0), "dither stable fixed point");
+    byte[] gradA = tGradientRgba(dw, dh);
+    for (int i = 0; i < 64; i++) { gradA[i * 4 + 3] = 0; }
+    GifImage alphaImg = new GifImage(dw, dh);
+    alphaImg.addFrame(gifNewFrame(dw, dh, gradA));
+    GifImage alphaDec = gifDecodeBytes(gifEncodeDither(alphaImg, false, 1));
+    tOk(alphaDec.valid(), "dither alpha decode valid error=" + alphaDec.error());
+    tOk(alphaDec.frame(0).hasTransparency(), "dither alpha flag");
+    tOk(alphaDec.frame(0).paletteSize() <= 256, "dither alpha palette le256");
+    tEq(tPix(alphaDec.compositedRgba(0), dw, 0, 0, 3), 0, "dither alpha transparent alpha");
+    tEq(tPix(alphaDec.compositedRgba(0), dw, 20, 20, 3), 255, "dither alpha opaque alpha");
+    byte[] exact = new byte[64];
+    for (int i = 0; i < 16; i++) {
+        exact[i * 4] = 200;
+        exact[i * 4 + 1] = 30;
+        exact[i * 4 + 2] = 40;
+        exact[i * 4 + 3] = 255;
+    }
+    GifImage exactImg = new GifImage(4, 4);
+    exactImg.addFrame(gifNewFrame(4, 4, exact));
+    GifImage exactDec = gifDecodeBytes(gifEncodeDither(exactImg, false, 1));
+    tOk(exactDec.valid(), "dither exact decode valid");
+    tBytesOk(exactDec.compositedRgba(0), exact, "dither exact colors unchanged");
+    GifImage optDither = new GifImage(dw, dh);
+    optDither.addFrame(gifNewFrame(dw, dh, grad));
+    byte[] optDitherEnc = gifEncodeDither(optDither, false, 2);
+    tOk(optDitherEnc.length > 0, "dither nonzero on nonempty");
+    tBytesOk(optDitherEnc, on1, "dither nonzero equals on");
+    GifImage semi = new GifImage(4, 4);
+    byte[] semiRgba = tGradientRgba(4, 4);
+    semiRgba[3] = 100;
+    semiRgba[7] = 200;
+    semi.addFrame(gifNewFrame(4, 4, semiRgba));
+    GifImage semiDec = gifDecodeBytes(gifEncodeDither(semi, false, 1));
+    tOk(semiDec.valid(), "dither semi decode valid");
+    tOk(semiDec.frame(0).hasTransparency(), "dither semi threshold flag");
+    printline("giftest: ok dither suite");
+}
+
+byte[] tChunk(byte[] data, int pos, int count) {
+    byte[] chunk = new byte[count];
+    for (int i = 0; i < count; i++) { chunk[i] = data[pos + i]; }
+    return chunk;
+}
+
+GifImage tStreamBytes(byte[] data, int chunkSize) {
+    GifStream stream = new GifStream();
+    if (chunkSize <= 0) {
+        stream.feed(data);
+        return stream.finish();
+    }
+    int pos = 0;
+    while (pos < data.length) {
+        int n = chunkSize;
+        if (pos + n > data.length) { n = data.length - pos; }
+        stream.feed(tChunk(data, pos, n));
+        pos = pos + n;
+    }
+    return stream.finish();
+}
+
+GifImage tStreamRandom(byte[] data) {
+    GifStream stream = new GifStream();
+    int state = 987654321;
+    int pos = 0;
+    while (pos < data.length) {
+        state = (state * 1103515245 + 12345) & 2147483647;
+        int n = 1 + (state % 23);
+        if (pos + n > data.length) { n = data.length - pos; }
+        stream.feed(tChunk(data, pos, n));
+        pos = pos + n;
+    }
+    return stream.finish();
+}
+
+void tStreamEqImages(GifImage want, GifImage got, string tag) {
+    tOk(got.valid(), tag + " valid error=" + got.error());
+    tEq(got.width(), want.width(), tag + " width");
+    tEq(got.height(), want.height(), tag + " height");
+    tStr(got.version(), want.version(), tag + " version");
+    tEq(got.backgroundIndex(), want.backgroundIndex(), tag + " bg");
+    tEq(got.aspectRatio(), want.aspectRatio(), tag + " aspect");
+    tEq(got.colorResolution(), want.colorResolution(), tag + " colorres");
+    tEq(got.globalPaletteSize(), want.globalPaletteSize(), tag + " gct size");
+    tBytesOk(got.globalPalette(), want.globalPalette(), tag + " gct");
+    tEq(got.frameCount(), want.frameCount(), tag + " frames");
+    tEq(got.loopCount(), want.loopCount(), tag + " loop");
+    tEq(got.commentCount(), want.commentCount(), tag + " comments");
+    for (int i = 0; i < want.commentCount(); i++) { tStr(got.comment(i), want.comment(i), tag + " comment " + i); }
+    tEq(got.appExtensionCount(), want.appExtensionCount(), tag + " app count");
+    for (int i = 0; i < want.appExtensionCount(); i++) {
+        tStr(got.appExtensionId(i), want.appExtensionId(i), tag + " app id " + i);
+        tStr(got.appExtensionAuth(i), want.appExtensionAuth(i), tag + " app auth " + i);
+        tStr(got.appExtensionText(i), want.appExtensionText(i), tag + " app text " + i);
+        tBytesOk(got.appExtensionHeader(i), want.appExtensionHeader(i), tag + " app header " + i);
+        tBytesOk(got.appExtensionData(i), want.appExtensionData(i), tag + " app data " + i);
+    }
+    tOk(got.hasPlainText() == want.hasPlainText(), tag + " plain flag");
+    tStr(got.plainText(), want.plainText(), tag + " plain text");
+    tEq(got.plainTextLeft(), want.plainTextLeft(), tag + " plain left");
+    tEq(got.plainTextTop(), want.plainTextTop(), tag + " plain top");
+    tEq(got.plainTextWidth(), want.plainTextWidth(), tag + " plain width");
+    tEq(got.plainTextHeight(), want.plainTextHeight(), tag + " plain height");
+    tEq(got.plainTextCellWidth(), want.plainTextCellWidth(), tag + " plain cell w");
+    tEq(got.plainTextCellHeight(), want.plainTextCellHeight(), tag + " plain cell h");
+    tEq(got.plainTextForeground(), want.plainTextForeground(), tag + " plain fg");
+    tEq(got.plainTextBackground(), want.plainTextBackground(), tag + " plain bg");
+    for (int i = 0; i < want.frameCount(); i++) {
+        tEq(got.frame(i).width(), want.frame(i).width(), tag + " frame " + i + " width");
+        tEq(got.frame(i).height(), want.frame(i).height(), tag + " frame " + i + " height");
+        tEq(got.frame(i).left(), want.frame(i).left(), tag + " frame " + i + " left");
+        tEq(got.frame(i).top(), want.frame(i).top(), tag + " frame " + i + " top");
+        tBytesOk(got.frame(i).indices(), want.frame(i).indices(), tag + " frame " + i + " indices");
+        tBytesOk(got.frame(i).palette(), want.frame(i).palette(), tag + " frame " + i + " palette");
+        tEq(got.frame(i).paletteSize(), want.frame(i).paletteSize(), tag + " frame " + i + " palsize");
+        tEq(got.frame(i).delay(), want.frame(i).delay(), tag + " frame " + i + " delay");
+        tEq(got.frame(i).disposal(), want.frame(i).disposal(), tag + " frame " + i + " disposal");
+        tEq(got.frame(i).transparentIndex(), want.frame(i).transparentIndex(), tag + " frame " + i + " trans");
+        tOk(got.frame(i).userInput() == want.frame(i).userInput(), tag + " frame " + i + " user");
+        tOk(got.frame(i).interlace() == want.frame(i).interlace(), tag + " frame " + i + " interlace");
+        tOk(got.frame(i).hasGce() == want.frame(i).hasGce(), tag + " frame " + i + " gce");
+        tBytesOk(got.frame(i).rgba(), want.frame(i).rgba(), tag + " frame " + i + " rgba");
+        tBytesOk(got.compositedRgba(i), want.compositedRgba(i), tag + " composited " + i);
+    }
+}
+
+void tStreamCompare(byte[] data, string tag) {
+    GifImage whole = gifDecodeBytes(data);
+    tOk(whole.valid(), tag + " whole valid error=" + whole.error());
+    int[] sizes = [1, 7, 64, 255, 0];
+    for (int i = 0; i < sizes.length; i++) {
+        GifImage streamed = tStreamBytes(data, sizes[i]);
+        tStreamEqImages(whole, streamed, tag + " chunk=" + sizes[i]);
+    }
+    GifImage random = tStreamRandom(data);
+    tStreamEqImages(whole, random, tag + " random");
+    printline("giftest: ok stream compare " + tag + " bytes=" + data.length);
+}
+
+void tStreamSuite() {
+    GifImage stillSrc = new GifImage(16, 16);
+    stillSrc.addFrame(gifNewFrame(16, 16, tMakeRgba(16, 16, 0)));
+    tStreamCompare(gifEncode(stillSrc), "still");
+
+    GifImage noiseSrc = new GifImage(64, 64);
+    noiseSrc.addFrame(gifNewFrame(64, 64, tMakeRgba(64, 64, 2)));
+    tStreamCompare(gifEncode(noiseSrc), "noise-large");
+
+    GifImage animSrc = new GifImage(8, 8);
+    animSrc.setLoopCount(0);
+    GifFrame sf0 = gifNewFrame(8, 8, tMakeRgba(8, 8, 0));
+    sf0.setDelay(10);
+    sf0.setDisposal(1);
+    animSrc.addFrame(sf0);
+    byte[] sf1rgba = new byte[64];
+    for (int i = 0; i < 16; i++) {
+        sf1rgba[i * 4] = 100;
+        sf1rgba[i * 4 + 1] = 110;
+        sf1rgba[i * 4 + 2] = 120;
+        sf1rgba[i * 4 + 3] = 255;
+    }
+    sf1rgba[3] = 0;
+    GifFrame sf1 = gifNewFrame(4, 4, sf1rgba);
+    sf1.setLeft(2);
+    sf1.setTop(2);
+    sf1.setDelay(20);
+    sf1.setDisposal(2);
+    animSrc.addFrame(sf1);
+    byte[] sf2rgba = new byte[16];
+    for (int i = 0; i < 4; i++) {
+        sf2rgba[i * 4] = 1;
+        sf2rgba[i * 4 + 1] = 2;
+        sf2rgba[i * 4 + 2] = 3;
+        sf2rgba[i * 4 + 3] = 255;
+    }
+    GifFrame sf2 = gifNewFrame(2, 2, sf2rgba);
+    sf2.setDelay(30);
+    sf2.setDisposal(3);
+    animSrc.addFrame(sf2);
+    byte[] animBytes = gifEncode(animSrc);
+    tStreamCompare(animBytes, "animation");
+
+    GifImage ilSrc = new GifImage(16, 16);
+    GifFrame ilFrame = gifNewFrame(16, 16, tMakeRgba(16, 16, 2));
+    ilFrame.setInterlace(true);
+    ilSrc.addFrame(ilFrame);
+    tStreamCompare(gifEncode(ilSrc), "interlaced");
+
+    tStreamCompare(tExtensionsFixture(), "extensions");
+    tStreamCompare(tAppFixture(), "app-extensions");
+    tStreamCompare(tMixedFixture(0), "mixed-palettes");
+
+    GifImage trailSrc = new GifImage(4, 4);
+    trailSrc.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+    tStreamCompare(tCat(gifEncode(trailSrc), [0, 99, 99]), "trailing");
+
+    GifStream emptyStream = new GifStream();
+    tOk(emptyStream.pollFrame() == null, "stream poll empty null");
+    tOk(emptyStream.done() == false, "stream empty not done");
+    tEq(emptyStream.error(), 0, "stream empty error zero");
+    GifImage emptyDone = emptyStream.finish();
+    tOk(emptyDone.valid() == false, "stream empty finish invalid");
+    tEq(emptyDone.error(), 3, "stream empty finish truncated");
+    GifStream feedStream = new GifStream();
+    byte[] nothing = new byte[0];
+    feedStream.feed(nothing);
+    tOk(feedStream.done() == false, "stream empty feed not done");
+    tEq(feedStream.finish().error(), 3, "stream empty feed truncated");
+
+    GifImage wholeAnim = gifDecodeBytes(animBytes);
+    GifStream pollStream = new GifStream();
+    GifFrame[] polled = [];
+    bool sawBeforeEnd = false;
+    int pos = 0;
+    while (pos < animBytes.length) {
+        pollStream.feed(tChunk(animBytes, pos, 1));
+        pos++;
+        GifFrame got = pollStream.pollFrame();
+        if (got != null) {
+            polled.push(got);
+            if (pos < animBytes.length) { sawBeforeEnd = true; }
+        }
+    }
+    tEq(polled.length, wholeAnim.frameCount(), "stream poll count");
+    tOk(sawBeforeEnd, "stream poll frame before end");
+    tOk(pollStream.done(), "stream poll done");
+    tOk(pollStream.pollFrame() == null, "stream poll drained null");
+    for (int i = 0; i < wholeAnim.frameCount(); i++) {
+        tBytesOk(polled[i].indices(), wholeAnim.frame(i).indices(), "stream polled indices " + i);
+        tBytesOk(polled[i].palette(), wholeAnim.frame(i).palette(), "stream polled palette " + i);
+        tEq(polled[i].delay(), wholeAnim.frame(i).delay(), "stream polled delay " + i);
+        tEq(polled[i].disposal(), wholeAnim.frame(i).disposal(), "stream polled disposal " + i);
+        tEq(polled[i].left(), wholeAnim.frame(i).left(), "stream polled left " + i);
+        tEq(polled[i].top(), wholeAnim.frame(i).top(), "stream polled top " + i);
+    }
+    GifImage pollDone = pollStream.finish();
+    tOk(pollDone.valid(), "stream poll finish valid error=" + pollDone.error());
+    tEq(pollDone.frameCount(), wholeAnim.frameCount(), "stream poll finish frames");
+    tBytesOk(pollDone.compositedRgba(1), wholeAnim.compositedRgba(1), "stream poll finish composited");
+    tEq(pollStream.width(), wholeAnim.width(), "stream width");
+    tEq(pollStream.height(), wholeAnim.height(), "stream height");
+
+    GifImage truncSrc = new GifImage(4, 4);
+    truncSrc.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+    byte[] truncFull = gifEncode(truncSrc);
+    for (int cut = 0; cut < truncFull.length; cut++) {
+        GifStream truncStream = new GifStream();
+        int tPos = 0;
+        while (tPos < cut) {
+            int n = 7;
+            if (tPos + n > cut) { n = cut - tPos; }
+            truncStream.feed(tChunk(truncFull, tPos, n));
+            tPos = tPos + n;
+        }
+        GifImage truncDone = truncStream.finish();
+        tOk(truncDone.valid() == false, "stream trunc " + cut + " invalid");
+        tEq(truncDone.error(), 3, "stream trunc " + cut + " error");
+    }
+    for (int cut = 0; cut < truncFull.length; cut++) {
+        GifStream truncStream = new GifStream();
+        int tPos = 0;
+        while (tPos < cut) {
+            truncStream.feed(tChunk(truncFull, tPos, 1));
+            tPos++;
+        }
+        GifImage truncDone = truncStream.finish();
+        tOk(truncDone.valid() == false, "stream trunc1 " + cut + " invalid");
+        tEq(truncDone.error(), 3, "stream trunc1 " + cut + " error");
+    }
+    printline("giftest: ok stream truncated prefixes bytes=" + truncFull.length);
+
+    byte[] badHeader = tCopy(truncFull);
+    badHeader[0] = 0;
+    GifImage badHeaderStream = tStreamBytes(badHeader, 3);
+    tOk(badHeaderStream.valid() == false, "stream bad header invalid");
+    tEq(badHeaderStream.error(), 1, "stream bad header error");
+    byte[] badVersion = tCopy(truncFull);
+    badVersion[4] = 54;
+    tEq(tStreamBytes(badVersion, 1).error(), 1, "stream bad version error");
+    byte[] badLzw = tCat(tHeaderLsd(2, 2, 241, [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]), [44, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 1, 6, 0, 59]);
+    tEq(tStreamBytes(badLzw, 1).error(), 6, "stream bad lzw error");
+    byte[] badIndex = tCat(tHeaderLsd(2, 2, 128, [255, 0, 0, 0, 255, 0]), [44, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 2, 156, 87, 0, 59]);
+    tEq(tStreamBytes(badIndex, 5).error(), 5, "stream bad index error");
+    byte[] noPal = tCat(tHeaderLsd(2, 2, 0, new byte[0]), [44, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 1, 68, 0, 59]);
+    tEq(tStreamBytes(noPal, 2).error(), 4, "stream no palette error");
+    byte[] badBlock = tCat(tHeaderLsd(2, 2, 0, new byte[0]), [0, 59]);
+    tEq(tStreamBytes(badBlock, 1).error(), 8, "stream bad block error");
+    tEq(tStreamBytes(tHeaderLsd(0, 2, 0, new byte[0]), 1).error(), 2, "stream zero lsd error");
+
+    if (fs.exists("vectors/single.gif")) {
+        byte[] vectorBytes = new byte[0];
+        bool readOk = false;
+        try {
+            vectorBytes = fs.read("vectors/single.gif");
+            readOk = true;
+        } catch (string problem) {
+            readOk = false;
+        }
+        tOk(readOk, "stream vector single read");
+        tStreamCompare(vectorBytes, "vector-single");
+    }
+    if (fs.exists("vectors/pillow_anim.gif")) {
+        byte[] vectorBytes = new byte[0];
+        bool readOk = false;
+        try {
+            vectorBytes = fs.read("vectors/pillow_anim.gif");
+            readOk = true;
+        } catch (string problem) {
+            readOk = false;
+        }
+        tOk(readOk, "stream vector pillow_anim read");
+        tStreamCompare(vectorBytes, "vector-pillow-anim");
+    }
+    if (fs.exists("vectors/pillow_single.gif")) {
+        byte[] vectorBytes = new byte[0];
+        bool readOk = false;
+        try {
+            vectorBytes = fs.read("vectors/pillow_single.gif");
+            readOk = true;
+        } catch (string problem) {
+            readOk = false;
+        }
+        tOk(readOk, "stream vector pillow_single read");
+        tStreamCompare(vectorBytes, "vector-pillow-single");
+    }
+    printline("giftest: ok streaming suite");
+}
+
+void tAuditCloseout() {
+    tInvalid(tHeaderLsd(16385, 2, 0, new byte[0]), 9, "too large LSD width");
+    tInvalid(tHeaderLsd(10000, 10000, 0, new byte[0]), 9, "too large LSD pixels");
+    TBuf wideBuf = new TBuf();
+    wideBuf.str("GIF89a");
+    wideBuf.u16(2);
+    wideBuf.u16(2);
+    wideBuf.p(0);
+    wideBuf.p(0);
+    wideBuf.p(0);
+    wideBuf.p(44);
+    wideBuf.u16(0);
+    wideBuf.u16(0);
+    wideBuf.u16(16385);
+    wideBuf.u16(2);
+    wideBuf.p(0);
+    tInvalid(wideBuf.bytes(), 9, "too large frame width");
+    TBuf manyBuf = new TBuf();
+    manyBuf.str("GIF89a");
+    manyBuf.u16(2);
+    manyBuf.u16(2);
+    manyBuf.p(241);
+    manyBuf.p(0);
+    manyBuf.p(0);
+    byte[] manyPal = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    for (int i = 0; i < manyPal.length; i++) { manyBuf.p(manyPal[i]); }
+    byte[] manySeq = [68, 52, 5];
+    for (int i = 0; i < 10001; i++) { manyBuf.image(0, 0, 2, 2, 0, new byte[0], 2, manySeq); }
+    manyBuf.p(59);
+    tInvalid(manyBuf.bytes(), 9, "too many frames");
+    tEq(tStreamBytes(tHeaderLsd(16385, 2, 0, new byte[0]), 1).error(), 9, "stream too large LSD error");
+    TBuf lsdBuf = new TBuf();
+    lsdBuf.str("GIF89a");
+    lsdBuf.u16(2);
+    lsdBuf.u16(2);
+    lsdBuf.p(209);
+    lsdBuf.p(2);
+    lsdBuf.p(99);
+    for (int i = 0; i < manyPal.length; i++) { lsdBuf.p(manyPal[i]); }
+    lsdBuf.image(0, 0, 2, 2, 0, new byte[0], 2, manySeq);
+    lsdBuf.p(59);
+    GifImage lsdDec = gifDecodeBytes(lsdBuf.bytes());
+    tOk(lsdDec.valid(), "lsd fields valid error=" + lsdDec.error());
+    tEq(lsdDec.aspectRatio(), 99, "lsd aspect raw");
+    tEq(lsdDec.colorResolution(), 5, "lsd color resolution raw");
+    tEq(lsdDec.backgroundIndex(), 2, "lsd background index");
+    tEq(lsdDec.globalPaletteSize(), 4, "lsd GCT size");
+    TBuf bgBuf = new TBuf();
+    bgBuf.str("GIF89a");
+    bgBuf.u16(4);
+    bgBuf.u16(4);
+    bgBuf.p(0);
+    bgBuf.p(0);
+    bgBuf.p(0);
+    byte[] bgLct = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    bgBuf.image(0, 0, 2, 2, 129, bgLct, 2, manySeq);
+    bgBuf.p(59);
+    GifImage bgDec = gifDecodeBytes(bgBuf.bytes());
+    tOk(bgDec.valid(), "bg no GCT valid error=" + bgDec.error());
+    tOk(bgDec.hasGlobalPalette() == false, "bg no GCT absent");
+    tEq(bgDec.frame(0).paletteSize(), 4, "bg LCT size");
+    tEq(tPix(bgDec.compositedRgba(0), 4, 0, 0, 3), 255, "bg LCT pixel opaque");
+    tEq(tPix(bgDec.compositedRgba(0), 4, 3, 3, 3), 0, "bg no GCT transparent");
+    tEq(tPix(bgDec.compositedRgba(0), 4, 3, 3, 0), 0, "bg no GCT black");
+    TBuf clipBuf = new TBuf();
+    clipBuf.str("GIF89a");
+    clipBuf.u16(4);
+    clipBuf.u16(4);
+    clipBuf.p(241);
+    clipBuf.p(0);
+    clipBuf.p(0);
+    for (int i = 0; i < manyPal.length; i++) { clipBuf.p(manyPal[i]); }
+    clipBuf.image(3, 3, 2, 2, 0, new byte[0], 2, manySeq);
+    clipBuf.p(59);
+    GifImage clipDec = gifDecodeBytes(clipBuf.bytes());
+    tOk(clipDec.valid(), "clip valid error=" + clipDec.error());
+    tEq(clipDec.frame(0).left(), 3, "clip raw left");
+    tEq(clipDec.frame(0).width(), 2, "clip raw width");
+    tEq(tPix(clipDec.compositedRgba(0), 4, 3, 3, 3), 255, "clip in-bounds drawn");
+    tEq(tPix(clipDec.compositedRgba(0), 4, 2, 3, 3), 0, "clip out-of-frame untouched");
+    tEq(tPix(clipDec.compositedRgba(0), 4, 0, 0, 3), 0, "clip background untouched");
+    GifImage src4 = new GifImage(4, 4);
+    src4.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+    byte[] enc4 = gifEncode(src4);
+    tEq(enc4[19], 44, "extra pixels descriptor position");
+    byte[] patched = tCopy(enc4);
+    patched[6] = 2;
+    patched[7] = 0;
+    patched[8] = 2;
+    patched[9] = 0;
+    patched[24] = 2;
+    patched[25] = 0;
+    patched[26] = 2;
+    patched[27] = 0;
+    GifImage extraDec = gifDecodeBytes(patched);
+    tOk(extraDec.valid(), "extra pixels valid error=" + extraDec.error());
+    tEq(extraDec.width(), 2, "extra pixels width");
+    tEq(extraDec.height(), 2, "extra pixels height");
+    byte[] wantIdx = [0, 0, 0, 0];
+    tBytesOk(extraDec.frame(0).indices(), wantIdx, "extra pixels stopped at expected");
+    tBytesOk(extraDec.compositedRgba(0), tMakeRgba(2, 2, 0), "extra pixels composited");
+    printline("giftest: ok audit closeout");
+}
+
+void main() {
+    printline("giftest: start");
+    tRoundtrip(16, 16, 0, "solid", "87a");
+    tRoundtrip(16, 16, 1, "gradient256", "87a");
+    tRoundtrip(64, 64, 2, "noise16", "87a");
+    tRoundtrip(32, 32, 3, "abab-kwkwk", "87a");
+    tRoundtrip(48, 32, 4, "kwkwk-blocks", "87a");
+    tRoundtrip(256, 256, 2, "noise-table-full", "87a");
+    byte[] big = tMakeRgba(64, 64, 5);
+    GifImage bigSrc = new GifImage(64, 64);
+    bigSrc.addFrame(gifNewFrame(64, 64, big));
+    GifImage bigDec = gifDecodeBytes(gifEncode(bigSrc));
+    tOk(bigDec.valid(), "quantize-many-colors valid");
+    tOk(bigDec.frame(0).paletteSize() <= 256, "quantize-many-colors palette<=256");
+    printline("giftest: ok quantize-many-colors palette=" + bigDec.frame(0).paletteSize());
+
+    GifImage transSrc = new GifImage(8, 8);
+    byte[] transRgba = tMakeRgba(8, 8, 0);
+    for (int i = 0; i < 16; i++) { transRgba[i * 4 + 3] = 0; }
+    transSrc.addFrame(gifNewFrame(8, 8, transRgba));
+    byte[] transEnc = gifEncode(transSrc);
+    string tv = "";
+    tv = tv + char(transEnc[3]);
+    tv = tv + char(transEnc[4]);
+    tv = tv + char(transEnc[5]);
+    tStr(tv, "89a", "transparent version");
+    GifImage transDec = gifDecodeBytes(transEnc);
+    tOk(transDec.valid(), "transparent valid");
+    tOk(transDec.frame(0).hasTransparency(), "transparent flag");
+    tEq(tPix(transDec.compositedRgba(0), 8, 0, 0, 3), 0, "transparent alpha 0");
+    tEq(tPix(transDec.compositedRgba(0), 8, 7, 7, 3), 255, "opaque alpha 255");
+    tBytesOk(transDec.compositedRgba(0), transRgba, "transparent pixels");
+
+    GifImage anim = new GifImage(8, 8);
+    anim.setLoopCount(0);
+    GifFrame af0 = gifNewFrame(8, 8, tMakeRgba(8, 8, 0));
+    af0.setDelay(10);
+    af0.setDisposal(1);
+    anim.addFrame(af0);
+    byte[] f1rgba = new byte[64];
+    for (int i = 0; i < 16; i++) {
+        f1rgba[i * 4] = 100;
+        f1rgba[i * 4 + 1] = 110;
+        f1rgba[i * 4 + 2] = 120;
+        f1rgba[i * 4 + 3] = 255;
+    }
+    f1rgba[3] = 0;
+    GifFrame af1 = gifNewFrame(4, 4, f1rgba);
+    af1.setLeft(2);
+    af1.setTop(2);
+    af1.setDelay(20);
+    af1.setDisposal(2);
+    anim.addFrame(af1);
+    byte[] f2rgba = new byte[64];
+    for (int i = 0; i < 16; i++) {
+        f2rgba[i * 4] = 200;
+        f2rgba[i * 4 + 1] = 210;
+        f2rgba[i * 4 + 2] = 220;
+        f2rgba[i * 4 + 3] = 255;
+    }
+    GifFrame af2 = gifNewFrame(4, 4, f2rgba);
+    af2.setLeft(4);
+    af2.setTop(4);
+    af2.setDelay(30);
+    af2.setDisposal(3);
+    anim.addFrame(af2);
+    byte[] f3rgba = new byte[16];
+    for (int i = 0; i < 4; i++) {
+        f3rgba[i * 4] = 1;
+        f3rgba[i * 4 + 1] = 2;
+        f3rgba[i * 4 + 2] = 3;
+        f3rgba[i * 4 + 3] = 255;
+    }
+    GifFrame af3 = gifNewFrame(2, 2, f3rgba);
+    af3.setDelay(40);
+    af3.setDisposal(1);
+    anim.addFrame(af3);
+    GifImage animDec = gifDecodeBytes(gifEncode(anim));
+    tOk(animDec.valid(), "animation valid error=" + animDec.error());
+    tEq(animDec.frameCount(), 4, "animation frames");
+    tEq(animDec.loopCount(), 0, "animation loop forever");
+    tEq(animDec.frame(0).delay(), 10, "frame0 delay");
+    tEq(animDec.frame(1).delay(), 20, "frame1 delay");
+    tEq(animDec.frame(1).disposal(), 2, "frame1 disposal");
+    tEq(animDec.frame(2).disposal(), 3, "frame2 disposal");
+    tEq(animDec.frame(1).left(), 2, "frame1 left");
+    tEq(animDec.frame(2).top(), 4, "frame2 top");
+    tOk(animDec.frame(1).hasTransparency(), "frame1 transparency");
+    byte[] canvas = new byte[256];
+    tDrawRect(canvas, 8, 0, 0, 8, 8, 200, 30, 40, 255, false);
+    tBytesOk(animDec.compositedRgba(0), tCopy(canvas), "composited 0");
+    tDrawRect(canvas, 8, 2, 2, 4, 4, 100, 110, 120, 255, true);
+    tBytesOk(animDec.compositedRgba(1), tCopy(canvas), "composited 1");
+    tDrawRect(canvas, 8, 2, 2, 4, 4, 0, 0, 0, 0, false);
+    byte[] beforeF2 = tCopy(canvas);
+    tDrawRect(canvas, 8, 4, 4, 4, 4, 200, 210, 220, 255, false);
+    tBytesOk(animDec.compositedRgba(2), tCopy(canvas), "composited 2");
+    canvas = tCopy(beforeF2);
+    tDrawRect(canvas, 8, 0, 0, 2, 2, 1, 2, 3, 255, false);
+    tBytesOk(animDec.compositedRgba(3), tCopy(canvas), "composited 3 disposal3");
+    printline("giftest: ok animation disposal transparency");
+
+    int[] loopVals = [0, 5, 0 - 1];
+    for (int i = 0; i < loopVals.length; i++) {
+        GifImage li = new GifImage(4, 4);
+        li.setLoopCount(loopVals[i]);
+        li.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+        GifImage ldec = gifDecodeBytes(gifEncode(li));
+        tOk(ldec.valid(), "loop decode valid");
+        tEq(ldec.loopCount(), loopVals[i], "loop count value");
+    }
+    printline("giftest: ok loops");
+
+    GifImage ilSrc = new GifImage(16, 16);
+    GifFrame ilFrame = gifNewFrame(16, 16, tMakeRgba(16, 16, 2));
+    ilFrame.setInterlace(true);
+    ilSrc.addFrame(ilFrame);
+    GifImage ilDec = gifDecodeBytes(gifEncode(ilSrc));
+    tOk(ilDec.valid(), "interlace valid");
+    tOk(ilDec.frame(0).interlace(), "interlace flag");
+    tBytesOk(ilDec.compositedRgba(0), tMakeRgba(16, 16, 2), "interlace pixels");
+
+    GifImage one = new GifImage(4, 4);
+    one.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 0)));
+    GifImage oneDec = gifDecodeBytes(gifEncode(one));
+    tOk(oneDec.hasGlobalPalette(), "single frame GCT");
+    tBytesOk(oneDec.frame(0).palette(), oneDec.globalPalette(), "single frame palette is GCT");
+    GifImage two = new GifImage(4, 4);
+    byte[] cRed = new byte[64];
+    byte[] cBlue = new byte[64];
+    for (int i = 0; i < 16; i++) {
+        cRed[i * 4] = 255;
+        cRed[i * 4 + 3] = 255;
+        cBlue[i * 4 + 2] = 255;
+        cBlue[i * 4 + 3] = 255;
+    }
+    two.addFrame(gifNewFrame(4, 4, cRed));
+    two.addFrame(gifNewFrame(4, 4, cBlue));
+    GifImage twoDec = gifDecodeBytes(gifEncode(two));
+    tOk(twoDec.valid(), "two frame valid");
+    tOk(twoDec.hasGlobalPalette() == false, "different palettes use LCT");
+    GifImage same = new GifImage(4, 4);
+    same.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 3)));
+    same.addFrame(gifNewFrame(4, 4, tMakeRgba(4, 4, 3)));
+    GifImage sameDec = gifDecodeBytes(gifEncode(same));
+    tOk(sameDec.hasGlobalPalette(), "same palettes use GCT");
+    printline("giftest: ok palette GCT LCT");
+
+    GifImage mixed = gifDecodeBytes(tMixedFixture(0));
+    tOk(mixed.valid(), "mixed fixture valid error=" + mixed.error());
+    tEq(mixed.frameCount(), 2, "mixed frames");
+    tEq(mixed.frame(0).palette()[3], 255, "mixed LCT second color red channel");
+    tEq(mixed.frame(1).palette()[0], 255, "mixed GCT first color red");
+    tEq(mixed.frame(1).indices()[1], 1, "mixed second frame index");
+    GifImage reserved = gifDecodeBytes(tMixedFixture(20));
+    tOk(reserved.valid(), "reserved disposal valid");
+    tEq(reserved.frame(0).disposal(), 0, "reserved disposal treated as 0");
+    GifImage dangling = gifDecodeBytes(tCat(tHeaderLsd(2, 2, 0, new byte[0]), [33, 249, 4, 0, 5, 0, 0, 0, 59]));
+    tOk(dangling.valid(), "dangling GCE ignored");
+    tEq(dangling.frameCount(), 0, "dangling GCE no frames");
+    printline("giftest: ok mixed palette fixtures");
+
+    GifImage ext = gifDecodeBytes(tExtensionsFixture());
+    tOk(ext.valid(), "extensions valid error=" + ext.error());
+    tStr(ext.commentText(), "hello gif", "comment text");
+    tEq(ext.loopCount(), 7, "extensions loop");
+    tEq(ext.appExtensionCount(), 2, "extensions app count");
+    tStr(ext.appExtensionId(0), "UNKNOWNX", "unknown app id");
+    tStr(ext.plainText(), "HI", "plain text");
+    tEq(ext.plainTextWidth(), 16, "plain text width");
+    tEq(ext.plainTextCellWidth(), 8, "plain text cell width");
+    tEq(ext.frame(0).delay(), 37, "extensions raw delay");
+    tEq(ext.frame(0).disposal(), 1, "extensions disposal");
+    tOk(ext.frame(0).userInput(), "extensions user input");
+    tEq(ext.frame(0).transparentIndex(), 2, "extensions transparent index");
+    tEq(tPix(ext.compositedRgba(0), 2, 0, 1, 3), 0, "extensions transparent pixel alpha");
+    printline("giftest: ok extensions");
+
+    byte[] valid = gifEncode(one);
+    byte[] emptyBytes = new byte[0];
+    tInvalid(emptyBytes, 1, "empty");
+    byte[] badHeader = tCopy(valid);
+    badHeader[0] = 0;
+    tInvalid(badHeader, 1, "bad header");
+    byte[] badVersion = tCopy(valid);
+    badVersion[4] = 54;
+    tInvalid(badVersion, 1, "bad version GIF86a");
+    byte[] cut = new byte[10];
+    for (int i = 0; i < 10; i++) { cut[i] = valid[i]; }
+    tInvalid(cut, 3, "truncated header");
+    byte[] noTrailer = new byte[valid.length - 1];
+    for (int i = 0; i < noTrailer.length; i++) { noTrailer[i] = valid[i]; }
+    tInvalid(noTrailer, 3, "missing trailer");
+    tInvalid(tHeaderLsd(0, 2, 0, new byte[0]), 2, "zero LSD width");
+    TBuf zeroFrameBuf = new TBuf();
+    zeroFrameBuf.str("GIF89a");
+    zeroFrameBuf.u16(2);
+    zeroFrameBuf.u16(2);
+    zeroFrameBuf.p(0);
+    zeroFrameBuf.p(0);
+    zeroFrameBuf.p(0);
+    zeroFrameBuf.p(44);
+    zeroFrameBuf.u16(0);
+    zeroFrameBuf.u16(0);
+    zeroFrameBuf.u16(0);
+    zeroFrameBuf.u16(2);
+    zeroFrameBuf.p(0);
+    tInvalid(zeroFrameBuf.bytes(), 2, "zero frame width");
+    byte[] badLzw = tCat(tHeaderLsd(2, 2, 241, [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]), [44, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 1, 6, 0, 59]);
+    tInvalid(badLzw, 6, "bad lzw first code");
+    byte[] badIndex = tCat(tHeaderLsd(2, 2, 128, [255, 0, 0, 0, 255, 0]), [44, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 2, 156, 87, 0, 59]);
+    tInvalid(badIndex, 5, "bad palette index");
+    byte[] noPal = tCat(tHeaderLsd(2, 2, 0, new byte[0]), [44, 0, 0, 0, 0, 2, 0, 2, 0, 0, 2, 1, 68, 0, 59]);
+    tInvalid(noPal, 4, "no palette");
+    byte[] badBlock = tCat(tHeaderLsd(2, 2, 0, new byte[0]), [0, 59]);
+    tInvalid(badBlock, 8, "bad block introducer");
+    GifImage trailing = gifDecodeBytes(tCat(valid, [0, 99, 99]));
+    tOk(trailing.valid(), "trailing garbage ignored");
+    GifImage missing = gifDecode("build/does-not-exist-xyz.gif");
+    tOk(missing.valid() == false, "missing file invalid");
+    tEq(missing.error(), 7, "missing file error");
+    printline("giftest: ok corrupt inputs");
+
+    if (fs.exists("vectors/single.gif")) {
+        GifImage single = gifDecode("vectors/single.gif");
+        tOk(single.valid(), "vector single valid");
+        tEq(single.width(), 24, "vector single width");
+        tEq(single.height(), 18, "vector single height");
+        tEq(single.frameCount(), 1, "vector single frames");
+        tStr(single.version(), "87a", "vector single version");
+        tEq(tPix(single.compositedRgba(0), 24, 1, 0, 0), 37, "vector single pixel");
+        GifImage animV = gifDecode("vectors/anim.gif");
+        tOk(animV.valid(), "vector anim valid");
+        tEq(animV.frameCount(), 3, "vector anim frames");
+        tEq(animV.loopCount(), 5, "vector anim loop");
+        tEq(animV.frame(0).delay(), 10, "vector anim delay0");
+        tEq(animV.frame(2).delay(), 30, "vector anim delay2");
+        tEq(tPix(animV.compositedRgba(1), 16, 0, 0, 0), 111, "vector anim frame1 pixel");
+        GifImage transV = gifDecode("vectors/trans.gif");
+        tOk(transV.valid(), "vector trans valid");
+        tOk(transV.frame(0).hasTransparency(), "vector trans flag");
+        tEq(tPix(transV.compositedRgba(0), 10, 0, 0, 3), 0, "vector trans alpha");
+        GifImage interV = gifDecode("vectors/interlaced.gif");
+        tOk(interV.valid(), "vector interlaced valid");
+        tOk(interV.frame(0).interlace(), "vector interlaced flag");
+        tEq(tPix(interV.compositedRgba(0), 20, 0, 1, 0), 37, "vector interlaced pixel");
+        printline("giftest: ok real vectors");
+    } else {
+        printline("giftest: vectors absent, skipped");
+    }
+
+    if (fs.exists("vectors/pillow_single.gif")) {
+        GifImage pSingle = gifDecode("vectors/pillow_single.gif");
+        tOk(pSingle.valid(), "pillow single valid");
+        tEq(pSingle.width(), 37, "pillow single width");
+        tEq(pSingle.height(), 23, "pillow single height");
+        tEq(pSingle.frameCount(), 1, "pillow single frames");
+        tStr(pSingle.version(), "87a", "pillow single version");
+        tOk(pSingle.frame(0).interlace(), "pillow single interlace");
+        tEq(tPix(pSingle.compositedRgba(0), 37, 0, 0, 0), 6, "pillow single pixel");
+        GifImage pAnim = gifDecode("vectors/pillow_anim.gif");
+        tOk(pAnim.valid(), "pillow anim valid");
+        tEq(pAnim.frameCount(), 3, "pillow anim frames");
+        tEq(pAnim.loopCount(), 3, "pillow anim loop");
+        tEq(pAnim.frame(0).delay(), 12, "pillow anim delay0");
+        tEq(pAnim.frame(1).delay(), 20, "pillow anim delay1");
+        tEq(pAnim.frame(2).delay(), 5, "pillow anim delay2");
+        tEq(tPix(pAnim.compositedRgba(0), 16, 0, 0, 1), 255, "pillow anim green");
+        GifImage pTrans = gifDecode("vectors/pillow_trans.gif");
+        tOk(pTrans.valid(), "pillow trans valid");
+        tEq(pTrans.frameCount(), 2, "pillow trans frames");
+        tEq(pTrans.loopCount(), 0, "pillow trans loop");
+        tOk(pTrans.frame(0).hasTransparency(), "pillow trans flag");
+        tEq(pTrans.frame(1).delay(), 10, "pillow trans delay");
+        if (fs.exists("vectors/silverenc.gif")) {
+            GifImage sEnc = gifDecode("vectors/silverenc.gif");
+            tOk(sEnc.valid(), "silverenc valid");
+            tEq(sEnc.width(), 32, "silverenc width");
+            tEq(sEnc.height(), 32, "silverenc height");
+            tEq(sEnc.frameCount(), 1, "silverenc frames");
+        }
+        printline("giftest: ok pillow vectors");
+    }
+
+    tAuditCloseout();
+
+    tPlainBasic();
+    tPlainGct();
+    tPlainLong();
+    tPlainTrunc();
+
+    tAppExtSuite();
+
+    tAppExtExtra();
+
+    tOptimise();
+    tDither();
+    tStreamSuite();
+
+
+    bool wrote = gifWrite("build/roundtrip.gif", one);
+    bool onDisk = fs.exists("build/roundtrip.gif");
+    printline("giftest: gifWrite returned=" + wrote + " onDisk=" + onDisk);
+    if (onDisk) {
+        GifImage disk = gifDecode("build/roundtrip.gif");
+        tOk(disk.valid(), "disk roundtrip valid");
+    } else {
+        printline("giftest: disk roundtrip skipped (toolchain fs.write no-op)");
+    }
+
+    printline("giftest: checks=" + T_COUNT[0]);
+    printline("giftest: ALL GREEN");
+    exit(0);
+}
